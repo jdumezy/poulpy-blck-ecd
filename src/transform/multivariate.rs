@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use anyhow::{Result, ensure};
 use poulpy_ckks::{
-    CKKSAtkBounds, CKKSCtBounds, CKKSInfos, CoeffsMeta, SetCKKSInfos,
+    CKKSCtBounds, CKKSInfos, CoeffsMeta, SetCKKSInfos,
     api::{
         CKKSAddOps, CKKSCopyOps, CKKSEncodingOps, CKKSEncodingScalar, CKKSLinearTransformationOps,
         CKKSMulOps, CKKSRotateOps,
@@ -12,9 +12,8 @@ use poulpy_ckks::{
 use poulpy_core::{
     GLWEBytesOf,
     layouts::{
-        GGLWEInfos, GLWEAutomorphismKeyHelper, GLWEInfos, GLWEToBackendMut, GLWEToBackendRef,
-        LWEInfos,
-        prepared::{GGLWEPreparedToBackendRef, GLWETensorKeyPreparedToBackendRef},
+        GGLWEInfos, GLWEInfos, GLWEToBackendMut, GLWEToBackendRef, GetAutomorphismKey,
+        GetTensorKey, LWEInfos,
     },
 };
 use poulpy_hal::{
@@ -319,7 +318,7 @@ pub trait CKKSMultivariateOps<BE: Backend> {
 
     #[allow(clippy::too_many_arguments)]
     /// Evaluates a packed multivariate plan into one output ciphertext.
-    fn ckks_packed_multivariate_into<Dst, Src, H, K, T>(
+    fn ckks_packed_multivariate_into<Dst, Src, H, T>(
         &self,
         output: &mut Dst,
         inputs: &[Src],
@@ -332,9 +331,8 @@ pub trait CKKSMultivariateOps<BE: Backend> {
     where
         Dst: GLWEToBackendMut<BE> + CKKSCtBounds + SetCKKSInfos,
         Src: GLWEToBackendRef<BE> + CKKSCtBounds,
-        K: CKKSAtkBounds<BE>,
-        H: GLWEAutomorphismKeyHelper<K, BE>,
-        T: GGLWEInfos + GLWETensorKeyPreparedToBackendRef<BE> + GGLWEPreparedToBackendRef<BE>;
+        H: GetAutomorphismKey<BE>,
+        T: GGLWEInfos + GetTensorKey<BE>;
 
     /// Returns the scratch-memory requirement for a split multivariate evaluation.
     fn ckks_split_multivariate_tmp_bytes<R, A, T>(
@@ -361,7 +359,7 @@ pub trait CKKSMultivariateOps<BE: Backend> {
     where
         Dst: GLWEToBackendMut<BE> + CKKSCtBounds + SetCKKSInfos,
         Src: GLWEToBackendRef<BE> + CKKSCtBounds,
-        T: GGLWEInfos + GLWETensorKeyPreparedToBackendRef<BE> + GGLWEPreparedToBackendRef<BE>;
+        T: GGLWEInfos + GetTensorKey<BE>;
 }
 
 impl<BE: Backend> CKKSMultivariateOps<BE> for Module<BE>
@@ -402,7 +400,7 @@ where
             .max(self.ckks_add_tmp_bytes())
     }
 
-    fn ckks_packed_multivariate_into<Dst, Src, H, K, T>(
+    fn ckks_packed_multivariate_into<Dst, Src, H, T>(
         &self,
         output: &mut Dst,
         inputs: &[Src],
@@ -415,9 +413,8 @@ where
     where
         Dst: GLWEToBackendMut<BE> + CKKSCtBounds + SetCKKSInfos,
         Src: GLWEToBackendRef<BE> + CKKSCtBounds,
-        K: CKKSAtkBounds<BE>,
-        H: GLWEAutomorphismKeyHelper<K, BE>,
-        T: GGLWEInfos + GLWETensorKeyPreparedToBackendRef<BE> + GGLWEPreparedToBackendRef<BE>,
+        H: GetAutomorphismKey<BE>,
+        T: GGLWEInfos + GetTensorKey<BE>,
     {
         ensure!(
             inputs.len() == plan.alignments.len(),
@@ -530,7 +527,7 @@ where
     where
         Dst: GLWEToBackendMut<BE> + CKKSCtBounds + SetCKKSInfos,
         Src: GLWEToBackendRef<BE> + CKKSCtBounds,
-        T: GGLWEInfos + GLWETensorKeyPreparedToBackendRef<BE> + GGLWEPreparedToBackendRef<BE>,
+        T: GGLWEInfos + GetTensorKey<BE>,
     {
         ensure!(
             inputs.len() == plan.input_widths.len(),

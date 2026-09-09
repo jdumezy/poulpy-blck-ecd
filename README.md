@@ -5,7 +5,7 @@ It compiles univariate and multivariate lookup tables into reusable affine and n
 
 ## Requirements
 
-`poulpy-blck-ecd` currently requires nightly Rust because Poulpy 0.8.2 uses unstable Rust features.
+`poulpy-blck-ecd` currently requires nightly Rust because Poulpy 0.8.3 uses unstable Rust features.
 This repository pins `nightly-2026-05-14`; applications using the crate must select that toolchain, or a compatible newer nightly, in their own workspace.
 
 ```sh
@@ -61,7 +61,15 @@ Applications must choose parameters for their security target, reserve enough mo
 | `avx512` | `x86_64` | AVX-512F |
 | `ifma` | `x86_64` | AVX-512F, AVX-512 IFMA, and AVX-512VL |
 | `neon` | `aarch64` | NEON |
+| `avx-rayon` | `x86_64` | AVX2 and FMA |
+| `avx512-rayon` | `x86_64` | AVX-512F, AVX2, and FMA |
+| `ifma-rayon` | `x86_64` | AVX-512F, AVX-512 IFMA, and AVX-512VL |
+| `neon-rayon` | `aarch64` | NEON |
 | `all-x86-backends` | `x86_64` | All x86 requirements above |
+
+Each `*-rayon` feature enables its serial backend and Poulpy's Rayon variants.
+`all-x86-backends` includes the serial and Rayon x86 backends, plus the reference backend.
+Set `RAYON_NUM_THREADS` to control the Rayon worker count.
 
 The accelerated features activate Poulpy's corresponding `enable-*` feature gates, which reject incompatible architectures or missing compile-time target features.
 Build x86 accelerated backends with suitable `RUSTFLAGS`, such as `-C target-cpu=native` on a compatible machine.
@@ -81,7 +89,15 @@ On a compatible x86 host, run the backend-generic circuit suite with:
 RUSTFLAGS='-C target-cpu=native' cargo test --release --features all-x86-backends
 ```
 
-The suite checks encodings, layouts, transform strategies, multivariate lookup tables, cleaning, and native block operations on the reference, AVX, AVX-512, and IFMA backends.
+The suite checks encodings, layouts, transform strategies, multivariate lookup tables, cleaning, and native block operations on the reference, AVX, AVX-512, and IFMA backends, including FFT64, NTT, and Rayon variants.
+On an ARM host, run the same suite for NEON and its Rayon variants with:
+
+```sh
+RAYON_NUM_THREADS=4 cargo test --release --locked --features neon-rayon
+```
+
+Circuit evaluation uses Poulpy 0.8.3's `GetAutomorphismKey` and `GetTensorKey` traits.
+Prepared keys and automorphism-key `HashMap`s implement these lookup traits; conjugation keys must use the Galois element `-1`.
 
 ## Benchmark
 
@@ -94,6 +110,14 @@ RUSTFLAGS='-C target-cpu=native' cargo bench --features avx --bench block_avx
 RUSTFLAGS='-C target-cpu=native' cargo bench --features avx512 --bench block_avx512
 RUSTFLAGS='-C target-cpu=native' cargo bench --features ifma --bench block_ifma
 ```
+
+Select the matching `*-rayon` feature to benchmark both serial and Rayon NTT variants, for example:
+
+```sh
+RUSTFLAGS='-C target-cpu=native' RAYON_NUM_THREADS=4 cargo bench --features ifma-rayon --bench block_ifma
+```
+
+On ARM, use `cargo bench --features neon-rayon --bench block_neon`.
 
 ## Security
 

@@ -1,6 +1,6 @@
 [package]
 name = "poulpy-blck-ecd"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 license = "Apache-2.0"
 description = "Block encodings for discrete CKKS over Poulpy"
@@ -36,23 +36,27 @@ neon = [
     "poulpy-cpu-arm/enable-neon",
     "poulpy-cpu-arm/enable-ckks",
 ]
-all-x86-backends = ["ref", "avx", "avx512", "ifma"]
+avx-rayon = ["avx", "poulpy-cpu-avx/enable-rayon"]
+avx512-rayon = ["avx512", "poulpy-cpu-avx512/enable-rayon"]
+ifma-rayon = ["ifma", "poulpy-cpu-avx512/enable-rayon"]
+neon-rayon = ["neon", "poulpy-cpu-arm/enable-rayon"]
+all-x86-backends = ["ref", "avx-rayon", "avx512-rayon", "ifma-rayon"]
 
 [dependencies]
 anyhow = "1"
 num-complex = "0.4"
 num-traits = "0.2"
-poulpy-ckks = "=0.8.2"
-poulpy-core = "=0.8.2"
-poulpy-hal = "=0.8.2"
-poulpy-cpu-ref = { version = "=0.8.2", optional = true }
-poulpy-cpu-avx = { version = "=0.8.2", optional = true }
-poulpy-cpu-avx512 = { version = "=0.8.2", optional = true }
-poulpy-cpu-arm = { version = "=0.8.2", optional = true }
+poulpy-ckks = "=0.8.3"
+poulpy-core = "=0.8.3"
+poulpy-hal = "=0.8.3"
+poulpy-cpu-ref = { version = "=0.8.3", optional = true }
+poulpy-cpu-avx = { version = "=0.8.3", optional = true }
+poulpy-cpu-avx512 = { version = "=0.8.3", optional = true }
+poulpy-cpu-arm = { version = "=0.8.3", optional = true }
 
 [dev-dependencies]
 criterion = "0.8"
-poulpy-ckks = { version = "=0.8.2", features = ["test-utils"] }
+poulpy-ckks = { version = "=0.8.3", features = ["test-utils"] }
 
 [[bench]]
 name = "block_ref"
@@ -73,6 +77,11 @@ required-features = ["avx512"]
 name = "block_ifma"
 harness = false
 required-features = ["ifma"]
+
+[[bench]]
+name = "block_neon"
+harness = false
+required-features = ["neon"]
 
 [lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

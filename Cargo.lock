@@ -500,7 +500,7 @@ dependencies = [
 
 [[package]]
 name = "poulpy-blck-ecd"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "criterion",
@@ -517,9 +517,9 @@ dependencies = [
 
 [[package]]
 name = "poulpy-ckks"
-version = "0.8.2"
+version = "0.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1171787c70a012421d5fe41338714ebef42a6ad739442f3f5e42c94686c6fec2"
+checksum = "71b25ea74bbdb4de0fd16785a47c7bd35ac99cbf5a47e38280d65817a2564d80"
 dependencies = [
  "anyhow",
  "astro-float-num",
@@ -534,9 +534,9 @@ dependencies = [
 
 [[package]]
 name = "poulpy-core"
-version = "0.8.2"
+version = "0.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6a8eb33aacc21a45233f68bb60dea830836df2b5ab1e902f30c7c7a768edf899"
+checksum = "faa2631acea6fe90ccd78db99340afca85916851bc1b5f8ab970e5d3f2a50878"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -553,9 +553,9 @@ dependencies = [
 
 [[package]]
 name = "poulpy-cpu-arm"
-version = "0.8.2"
+version = "0.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b2630425ab6b15ae5ea60bb75ce565c402242bdbdf272174afa751215960b1e4"
+checksum = "eadacb23c8df651a6997b45861dbc2c69fe9bdf29e3f12ea89da489ff963eafe"
 dependencies = [
  "bytemuck",
  "byteorder",
@@ -564,19 +564,21 @@ dependencies = [
  "paste",
  "poulpy-ckks",
  "poulpy-core",
+ "poulpy-cpu-rayon",
  "poulpy-cpu-ref",
  "poulpy-hal",
  "rand",
  "rand_chacha",
  "rand_core",
  "rand_distr",
+ "rayon",
 ]
 
 [[package]]
 name = "poulpy-cpu-avx"
-version = "0.8.2"
+version = "0.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dcde96f960603c6c0c6e113578ed54af7061a55706339722a43c67e367b26231"
+checksum = "37cffaf2c8e567e86cc894141ebb4a5ba9882071732407606d53667efb72690d"
 dependencies = [
  "bytemuck",
  "byteorder",
@@ -585,19 +587,21 @@ dependencies = [
  "paste",
  "poulpy-ckks",
  "poulpy-core",
+ "poulpy-cpu-rayon",
  "poulpy-cpu-ref",
  "poulpy-hal",
  "rand",
  "rand_chacha",
  "rand_core",
  "rand_distr",
+ "rayon",
 ]
 
 [[package]]
 name = "poulpy-cpu-avx512"
-version = "0.8.2"
+version = "0.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "646b9603a203c64fc032470a054e3846eb10f4abe8e6b115ac1187f3ecd302b3"
+checksum = "29a3ec304f2eaa5408e6c4cdba47b8658634902eef77bbbab730ba2d61c4b5e1"
 dependencies = [
  "bytemuck",
  "byteorder",
@@ -606,19 +610,33 @@ dependencies = [
  "paste",
  "poulpy-ckks",
  "poulpy-core",
+ "poulpy-cpu-rayon",
  "poulpy-cpu-ref",
  "poulpy-hal",
  "rand",
  "rand_chacha",
  "rand_core",
  "rand_distr",
+ "rayon",
+]
+
+[[package]]
+name = "poulpy-cpu-rayon"
+version = "0.8.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "968d8f8e39dd793fbc80ac3c1ebae18ea82996a0d8a4c0f0409be5fb30eaaf87"
+dependencies = [
+ "bytemuck",
+ "poulpy-cpu-ref",
+ "poulpy-hal",
+ "rayon",
 ]
 
 [[package]]
 name = "poulpy-cpu-ref"
-version = "0.8.2"
+version = "0.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b13a8414ee3eacd1dd1dd155aa40b97df46a6427cc2bbc51a3c436347da334b0"
+checksum = "03f4a50e11a6fbb8104bec399eb972158ffbe5c9fc1ec5108ad51648e8c824e8"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -637,9 +655,9 @@ dependencies = [
 
 [[package]]
 name = "poulpy-hal"
-version = "0.8.2"
+version = "0.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a01b4145d803387300588e1463238a69c1f2b33547e206e29efb60ef42579418"
+checksum = "df4d93f0105ac40a628a7380fb41281ea8b95fe198faf6803486b80ce3a420ea"
 dependencies = [
  "anyhow",
  "bytemuck",

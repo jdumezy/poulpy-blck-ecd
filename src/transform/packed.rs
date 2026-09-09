@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use anyhow::{Result, ensure};
 use poulpy_ckks::{
-    CKKSAtkBounds, CKKSCtBounds, CoeffsMeta, SetCKKSInfos,
+    CKKSCtBounds, CoeffsMeta, SetCKKSInfos,
     api::{
         CKKSAddOps, CKKSCopyOps, CKKSEncodingHostOps, CKKSEncodingOps, CKKSEncodingScalar,
         CKKSLinearTransformationOps, CKKSSubOps, LinearTransformationBabySteps,
@@ -14,8 +14,8 @@ use poulpy_ckks::{
 use poulpy_core::{
     GLWEBytesOf,
     layouts::{
-        Diagonals, GGLWEInfos, GLWEAutomorphismKeyHelper, GLWEInfos, GLWEToBackendMut,
-        GLWEToBackendRef, LWEInfos,
+        Diagonals, GGLWEInfos, GLWEInfos, GLWEToBackendMut, GLWEToBackendRef, GetAutomorphismKey,
+        LWEInfos,
     },
 };
 use poulpy_hal::{
@@ -194,7 +194,7 @@ pub trait CKKSPackedAffineOps<BE: Backend> {
         K: GGLWEInfos;
 
     /// Evaluates a packed affine plan into an output ciphertext.
-    fn ckks_packed_affine_into<Dst, Src, H, K>(
+    fn ckks_packed_affine_into<Dst, Src, H>(
         &self,
         dst: &mut Dst,
         input: &Src,
@@ -206,8 +206,7 @@ pub trait CKKSPackedAffineOps<BE: Backend> {
     where
         Dst: GLWEToBackendMut<BE> + CKKSCtBounds + SetCKKSInfos,
         Src: GLWEToBackendRef<BE> + CKKSCtBounds,
-        K: CKKSAtkBounds<BE>,
-        H: GLWEAutomorphismKeyHelper<K, BE>;
+        H: GetAutomorphismKey<BE>;
 }
 
 impl<BE: Backend> CKKSPackedAffineOps<BE> for Module<BE>
@@ -243,7 +242,7 @@ where
         }
     }
 
-    fn ckks_packed_affine_into<Dst, Src, H, K>(
+    fn ckks_packed_affine_into<Dst, Src, H>(
         &self,
         dst: &mut Dst,
         input: &Src,
@@ -255,8 +254,7 @@ where
     where
         Dst: GLWEToBackendMut<BE> + CKKSCtBounds + SetCKKSInfos,
         Src: GLWEToBackendRef<BE> + CKKSCtBounds,
-        K: CKKSAtkBounds<BE>,
-        H: GLWEAutomorphismKeyHelper<K, BE>,
+        H: GetAutomorphismKey<BE>,
     {
         ensure!(
             input.n().as_usize() / 2 == plan.layout.slots(),

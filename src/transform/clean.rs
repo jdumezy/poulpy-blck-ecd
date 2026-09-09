@@ -6,10 +6,7 @@ use poulpy_ckks::{
 };
 use poulpy_core::{
     GLWEBytesOf,
-    layouts::{
-        GGLWEInfos, GLWEToBackendMut, GLWEToBackendRef, LWEInfos,
-        prepared::{GGLWEPreparedToBackendRef, GLWETensorKeyPreparedToBackendRef},
-    },
+    layouts::{GGLWEInfos, GLWEToBackendMut, GLWEToBackendRef, GetTensorKey, LWEInfos},
 };
 use poulpy_hal::layouts::{Backend, Module, ScratchArena};
 
@@ -37,7 +34,7 @@ pub trait CKKSBlockCleaningOps<BE: Backend> {
     where
         Dst: GLWEToBackendMut<BE> + CKKSCtBounds + SetCKKSInfos,
         Src: GLWEToBackendRef<BE> + CKKSCtBounds,
-        T: GGLWEInfos + GLWETensorKeyPreparedToBackendRef<BE> + GGLWEPreparedToBackendRef<BE>;
+        T: GGLWEInfos + GetTensorKey<BE>;
 
     /// Applies the same cleaning polynomial to split coordinate ciphertexts.
     fn ckks_clean_split_into<Dst, Src, T>(
@@ -51,7 +48,7 @@ pub trait CKKSBlockCleaningOps<BE: Backend> {
     where
         Dst: GLWEToBackendMut<BE> + CKKSCtBounds + SetCKKSInfos,
         Src: GLWEToBackendRef<BE> + CKKSCtBounds,
-        T: GGLWEInfos + GLWETensorKeyPreparedToBackendRef<BE> + GGLWEPreparedToBackendRef<BE>;
+        T: GGLWEInfos + GetTensorKey<BE>;
 }
 
 impl<BE: Backend> CKKSBlockCleaningOps<BE> for Module<BE>
@@ -91,7 +88,7 @@ where
     where
         Dst: GLWEToBackendMut<BE> + CKKSCtBounds + SetCKKSInfos,
         Src: GLWEToBackendRef<BE> + CKKSCtBounds,
-        T: GGLWEInfos + GLWETensorKeyPreparedToBackendRef<BE> + GGLWEPreparedToBackendRef<BE>,
+        T: GGLWEInfos + GetTensorKey<BE>,
     {
         let level_drop = input.log_delta();
         ensure!(
@@ -157,7 +154,7 @@ where
     where
         Dst: GLWEToBackendMut<BE> + CKKSCtBounds + SetCKKSInfos,
         Src: GLWEToBackendRef<BE> + CKKSCtBounds,
-        T: GGLWEInfos + GLWETensorKeyPreparedToBackendRef<BE> + GGLWEPreparedToBackendRef<BE>,
+        T: GGLWEInfos + GetTensorKey<BE>,
     {
         ensure!(outputs.len() == inputs.len(), "cleaning widths differ");
         for (output, input) in outputs.iter_mut().zip(inputs) {

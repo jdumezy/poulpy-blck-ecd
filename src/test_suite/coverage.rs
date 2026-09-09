@@ -142,13 +142,7 @@ pub fn test_characters<BE, F, E>(
             )
         })
         .collect::<Vec<_>>();
-    let conjugation_key = gen_atk(
-        &params,
-        module,
-        (2 * module.n() - 1) as i64,
-        &sk_raw,
-        &mut scratch.borrow(),
-    );
+    let conjugation_key = gen_atk(&params, module, -1, &sk_raw, &mut scratch.borrow());
     let mut conjugated = (0..lbru_width)
         .map(|_| alloc_ct(&params, module, params.k))
         .collect::<Vec<_>>();
@@ -181,7 +175,7 @@ pub fn test_characters<BE, F, E>(
             &sk,
             &want.re[coordinate],
             &want.im[coordinate],
-            35,
+            35.min(params.prec_meta.log_delta),
             &mut scratch.borrow(),
         );
     }
@@ -652,7 +646,7 @@ pub fn test_transform_strategies<BE, F, E>(
         &sk,
         &slots.re,
         &slots.im,
-        35,
+        35.min(params.prec_meta.log_delta),
         &mut scratch.borrow(),
     );
 }

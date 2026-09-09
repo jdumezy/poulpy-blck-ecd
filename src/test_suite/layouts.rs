@@ -111,9 +111,7 @@ fn test_packed<BE, F, E, T>(
     Module<HostBytesBackend>: TestContextHostModule,
     F: TestScalar + BlockScalar,
     E: NegacyclicFFT<F>,
-    T: poulpy_core::layouts::GGLWEInfos
-        + poulpy_core::layouts::prepared::GLWETensorKeyPreparedToBackendRef<BE>
-        + poulpy_core::layouts::prepared::GGLWEPreparedToBackendRef<BE>,
+    T: poulpy_core::layouts::GGLWEInfos + poulpy_core::layouts::GetTensorKey<BE>,
     for<'a> BE::BufRef<'a>: HostDataRef,
     for<'a> BE::BufMut<'a>: HostDataMut,
 {
@@ -239,13 +237,7 @@ fn test_packed<BE, F, E, T>(
         &mut scratch.borrow(),
     );
 
-    let conjugation_key = gen_atk(
-        params,
-        module,
-        (2 * module.n() - 1) as i64,
-        sk_raw,
-        &mut scratch.borrow(),
-    );
+    let conjugation_key = gen_atk(params, module, -1, sk_raw, &mut scratch.borrow());
     let mut conjugated = alloc_ct(params, module, params.k);
     module
         .ckks_packed_block_conjugate_into(
@@ -271,7 +263,7 @@ fn test_packed<BE, F, E, T>(
         sk,
         &want.re,
         &want.im,
-        35,
+        35.min(params.prec_meta.log_delta),
         &mut scratch.borrow(),
     );
 
@@ -323,9 +315,7 @@ fn test_split<BE, F, E, T>(
     Module<HostBytesBackend>: TestContextHostModule,
     F: TestScalar + BlockScalar,
     E: NegacyclicFFT<F>,
-    T: poulpy_core::layouts::GGLWEInfos
-        + poulpy_core::layouts::prepared::GLWETensorKeyPreparedToBackendRef<BE>
-        + poulpy_core::layouts::prepared::GGLWEPreparedToBackendRef<BE>,
+    T: poulpy_core::layouts::GGLWEInfos + poulpy_core::layouts::GetTensorKey<BE>,
     for<'a> BE::BufRef<'a>: HostDataRef,
     for<'a> BE::BufMut<'a>: HostDataMut,
 {
@@ -380,7 +370,7 @@ fn test_split<BE, F, E, T>(
             sk,
             &want.re[coordinate],
             &want.im[coordinate],
-            35,
+            35.min(params.prec_meta.log_delta),
             &mut scratch.borrow(),
         );
     }
@@ -499,9 +489,7 @@ fn test_multivariate_and_cleaning<BE, F, E, T>(
     Module<HostBytesBackend>: TestContextHostModule,
     F: TestScalar + BlockScalar,
     E: NegacyclicFFT<F>,
-    T: poulpy_core::layouts::GGLWEInfos
-        + poulpy_core::layouts::prepared::GLWETensorKeyPreparedToBackendRef<BE>
-        + poulpy_core::layouts::prepared::GGLWEPreparedToBackendRef<BE>,
+    T: poulpy_core::layouts::GGLWEInfos + poulpy_core::layouts::GetTensorKey<BE>,
     for<'a> BE::BufRef<'a>: HostDataRef,
     for<'a> BE::BufMut<'a>: HostDataMut,
 {

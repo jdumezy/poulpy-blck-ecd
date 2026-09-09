@@ -2,13 +2,12 @@ use std::collections::BTreeSet;
 
 use anyhow::{Result, ensure};
 use poulpy_ckks::{
-    CKKSAtkBounds, CKKSCtBounds, CoeffsMeta, SetCKKSInfos,
+    CKKSCtBounds, CoeffsMeta, SetCKKSInfos,
     api::{CKKSCopyOps, CKKSEncodingOps, CKKSEncodingScalar, CKKSLinearTransformationOps},
     layouts::{CKKSCiphertextOwned, CKKSModuleAlloc},
 };
 use poulpy_core::layouts::{
-    GGLWEInfos, GLWEAutomorphismKeyHelper, GLWEInfos, GLWEToBackendMut, GLWEToBackendRef,
-    prepared::{GGLWEPreparedToBackendRef, GLWETensorKeyPreparedToBackendRef},
+    GGLWEInfos, GLWEInfos, GLWEToBackendMut, GLWEToBackendRef, GetAutomorphismKey, GetTensorKey,
 };
 use poulpy_hal::{
     api::{CnvPVecAlloc, ModuleN},
@@ -265,7 +264,7 @@ pub trait CKKSCleaningCircuitOps<BE: Backend> {
 
     #[allow(clippy::too_many_arguments)]
     /// Evaluates a packed cleaning plan into one output ciphertext.
-    fn ckks_packed_cleaning_into<Dst, Src, H, K, T>(
+    fn ckks_packed_cleaning_into<Dst, Src, H, T>(
         &self,
         output: &mut Dst,
         input: &Src,
@@ -278,9 +277,8 @@ pub trait CKKSCleaningCircuitOps<BE: Backend> {
     where
         Dst: GLWEToBackendMut<BE> + CKKSCtBounds + SetCKKSInfos,
         Src: GLWEToBackendRef<BE> + CKKSCtBounds,
-        K: CKKSAtkBounds<BE>,
-        H: GLWEAutomorphismKeyHelper<K, BE>,
-        T: GGLWEInfos + GLWETensorKeyPreparedToBackendRef<BE> + GGLWEPreparedToBackendRef<BE>;
+        H: GetAutomorphismKey<BE>,
+        T: GGLWEInfos + GetTensorKey<BE>;
 
     /// Evaluates a split cleaning plan into output coordinate ciphertexts.
     fn ckks_split_cleaning_into<Dst, Src, T>(
@@ -295,7 +293,7 @@ pub trait CKKSCleaningCircuitOps<BE: Backend> {
     where
         Dst: GLWEToBackendMut<BE> + CKKSCtBounds + SetCKKSInfos,
         Src: GLWEToBackendRef<BE> + CKKSCtBounds,
-        T: GGLWEInfos + GLWETensorKeyPreparedToBackendRef<BE> + GGLWEPreparedToBackendRef<BE>;
+        T: GGLWEInfos + GetTensorKey<BE>;
 
     /// Returns the scratch-memory requirement for a split cleaning circuit.
     fn ckks_split_cleaning_tmp_bytes<C, T>(
@@ -340,7 +338,7 @@ where
         )
     }
 
-    fn ckks_packed_cleaning_into<Dst, Src, H, K, T>(
+    fn ckks_packed_cleaning_into<Dst, Src, H, T>(
         &self,
         output: &mut Dst,
         input: &Src,
@@ -353,9 +351,8 @@ where
     where
         Dst: GLWEToBackendMut<BE> + CKKSCtBounds + SetCKKSInfos,
         Src: GLWEToBackendRef<BE> + CKKSCtBounds,
-        K: CKKSAtkBounds<BE>,
-        H: GLWEAutomorphismKeyHelper<K, BE>,
-        T: GGLWEInfos + GLWETensorKeyPreparedToBackendRef<BE> + GGLWEPreparedToBackendRef<BE>,
+        H: GetAutomorphismKey<BE>,
+        T: GGLWEInfos + GetTensorKey<BE>,
     {
         match (&plan.pre, &plan.post) {
             (Some(pre), Some(post)) => {
@@ -431,7 +428,7 @@ where
     where
         Dst: GLWEToBackendMut<BE> + CKKSCtBounds + SetCKKSInfos,
         Src: GLWEToBackendRef<BE> + CKKSCtBounds,
-        T: GGLWEInfos + GLWETensorKeyPreparedToBackendRef<BE> + GGLWEPreparedToBackendRef<BE>,
+        T: GGLWEInfos + GetTensorKey<BE>,
     {
         ensure!(
             outputs.len() == plan.output_width,
