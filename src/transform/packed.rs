@@ -2,20 +2,21 @@ use std::collections::BTreeMap;
 
 use anyhow::{Result, ensure};
 use poulpy_ckks::{
-    CKKSCtBounds, CoeffsMeta, SetCKKSInfos,
+    CKKSCtBounds, CoeffsMeta, SetCKKSInfos, SlotLayout,
     api::{
         CKKSAddOps, CKKSCopyOps, CKKSEncodingHostOps, CKKSEncodingOps, CKKSEncodingScalar,
         CKKSLinearTransformationOps, CKKSSubOps, LinearTransformationBabySteps,
         LinearTransformationPrepared,
     },
-    default::ckks_encode_linear_transformation_from_diagonals,
-    layouts::{CKKSModuleAlloc, CKKSPlaintextOwned, ComplexDiagonals},
+    encoding::ckks_linear_transformation_encode_from_diagonals,
+    layouts::{CKKSPlaintextAlloc, CKKSPlaintextOwned, ComplexDiagonals},
 };
 use poulpy_core::{
-    GLWEBytesOf,
+    CoreError, GLWEBytesOf,
     layouts::{
         Diagonals, GGLWEInfos, GLWEInfos, GLWEToBackendMut, GLWEToBackendRef, GetAutomorphismKey,
-        LWEInfos,
+        GetTensorKey, LWEInfos, LinearTransformationPlan, TorusPrecision, galois_of_rotation,
+        prepared::{GLWEAutomorphismKeyPreparedBackendRef, GLWETensorKeyPreparedBackendRef},
     },
 };
 use poulpy_hal::{
@@ -30,7 +31,43 @@ use crate::{algebra::AffineMap, layout::PackedLayout, scalar::BlockScalar};
 enum PackedLinear<BE: Backend> {
     Zero,
     Identity,
-    Transform(LinearTransformationPrepared<BE>),
+    Transform {
+        prepared: LinearTransformationPrepared<BE>,
+        schedule: LinearTransformationPlan,
+    },
+}
+
+// Plaintext diagonals only use automorphism keys.
+struct PackedAffineKeys<'a, H>(&'a H);
+
+impl<BE: Backend, H: GetAutomorphismKey<BE>> GetAutomorphismKey<BE> for PackedAffineKeys<'_, H> {
+    fn lookup_automorphism_key(
+        &self,
+        p: i64,
+        k: TorusPrecision,
+    ) -> poulpy_core::Result<GLWEAutomorphismKeyPreparedBackendRef<'_, BE>> {
+        self.0.lookup_automorphism_key(p, k)
+    }
+
+    fn get_automorphism_key(
+        &self,
+        p: i64,
+        k: TorusPrecision,
+    ) -> poulpy_core::Result<GLWEAutomorphismKeyPreparedBackendRef<'_, BE>> {
+        self.0.get_automorphism_key(p, k)
+    }
+}
+
+impl<BE: Backend, H> GetTensorKey<BE> for PackedAffineKeys<'_, H> {
+    fn lookup_tensor_key(
+        &self,
+        _k: TorusPrecision,
+    ) -> poulpy_core::Result<GLWETensorKeyPreparedBackendRef<'_, BE>> {
+        Err(CoreError::GGLWEKeyUse {
+            op: "ckks_packed_affine_into",
+            detail: "packed affine plans use plaintext diagonals".into(),
+        })
+    }
 }
 
 /// Prepared packed-ciphertext circuit for an affine coordinate map.
@@ -58,7 +95,7 @@ impl<BE: Backend> PackedAffinePlan<BE> {
     ) -> Result<Self>
     where
         F: BlockScalar + CKKSEncodingScalar,
-        Module<BE>: CKKSModuleAlloc<BE>
+        Module<BE>: CKKSPlaintextAlloc<BE>
             + CKKSEncodingOps<BE, F>
             + CKKSLinearTransformationOps<BE>
             + CnvPVecAlloc<BE>
@@ -88,8 +125,8 @@ impl<BE: Backend> PackedAffinePlan<BE> {
             (PackedLinear::Identity, Vec::new())
         } else {
             let diagonals = build_diagonals(layout, map);
-            let strategy = strategy.resolve(&diagonals.indexes(), layout.slots())?;
-            let encoded = ckks_encode_linear_transformation_from_diagonals(
+            let strategy = strategy.resolve(&diagonals.galois(), layout.slots())?;
+            let encoded = ckks_linear_transformation_encode_from_diagonals(
                 module,
                 base2k,
                 matrix_meta,
@@ -102,16 +139,17 @@ impl<BE: Backend> PackedAffinePlan<BE> {
             let first = encoded
                 .first_diagonal_plaintext()
                 .expect("non-zero diagonal map produced an empty transform");
-            let mut prepared = LinearTransformationPrepared::alloc_prepared_from_index(
-                module,
-                &encoded.index(),
-                first,
-            );
-            module.ckks_prepare_linear_transformation_rhs(&mut prepared, &encoded, scratch);
-            (PackedLinear::Transform(prepared), galois_elements)
+            let schedule = encoded.index();
+            let mut prepared =
+                LinearTransformationPrepared::alloc_prepared_from_index(module, &schedule, first);
+            module.ckks_linear_transformation_rhs_prepare(&mut prepared, &encoded, scratch)?;
+            (
+                PackedLinear::Transform { prepared, schedule },
+                galois_elements,
+            )
         };
 
-        let output_drop = matches!(&linear, PackedLinear::Transform(_))
+        let output_drop = matches!(&linear, PackedLinear::Transform { .. })
             .then(|| matrix_meta.log_delta())
             .unwrap_or(0);
         let bias = encode_bias(module, layout, map, base2k, bias_meta, scratch)?;
@@ -163,14 +201,13 @@ impl<BE: Backend> PackedAffinePlan<BE> {
         Module<BE>: CnvPVecAlloc<BE>,
         C: GLWEInfos,
     {
-        let babies = match &self.linear {
-            PackedLinear::Transform(transform) => Some(LinearTransformationBabySteps::alloc(
-                module,
-                transform.baby_steps(),
-                input,
-            )),
-            PackedLinear::Zero | PackedLinear::Identity => None,
-        };
+        let babies =
+            match &self.linear {
+                PackedLinear::Transform { schedule, .. } => Some(
+                    LinearTransformationBabySteps::alloc(module, &schedule.baby_galois, input),
+                ),
+                PackedLinear::Zero | PackedLinear::Identity => None,
+            };
         PackedAffineWorkspace { babies }
     }
 }
@@ -212,9 +249,9 @@ pub trait CKKSPackedAffineOps<BE: Backend> {
 impl<BE: Backend> CKKSPackedAffineOps<BE> for Module<BE>
 where
     Module<BE>: CKKSLinearTransformationOps<BE>
-        + poulpy_ckks::api::CKKSCopyOps<BE>
-        + poulpy_ckks::api::CKKSSubOps<BE>
-        + poulpy_ckks::api::CKKSAddOps<BE>
+        + CKKSCopyOps<BE>
+        + CKKSSubOps<BE>
+        + CKKSAddOps<BE>
         + CnvPVecAlloc<BE>
         + GLWEBytesOf<BE>,
 {
@@ -229,14 +266,19 @@ where
         K: GGLWEInfos,
     {
         let linear = match &plan.linear {
-            PackedLinear::Transform(_) => self
-                .ckks_prepare_linear_transformation_baby_steps_tmp_bytes(input, key)
-                .max(self.ckks_eval_linear_transformation_tmp_bytes(input, key)),
-            PackedLinear::Identity => self.ckks_copy_tmp_bytes(),
-            PackedLinear::Zero => self.ckks_sub_tmp_bytes(),
+            PackedLinear::Transform { prepared, schedule } => {
+                let diagonal = prepared.first_diagonal_plaintext().unwrap();
+                self.ckks_linear_transformation_baby_steps_prepare_tmp_bytes(input, schedule, key)
+                    // The tensor-key layout is unused for plaintext diagonals.
+                    .max(self.ckks_linear_transformation_eval_tmp_bytes(
+                        input, diagonal, schedule, key, key,
+                    ))
+            }
+            PackedLinear::Identity => self.ckks_copy_tmp_bytes(input, input),
+            PackedLinear::Zero => self.ckks_sub_tmp_bytes(input.size()),
         };
         if plan.bias.is_some() {
-            linear.max(self.ckks_add_pt_vec_tmp_bytes())
+            linear.max(self.ckks_add_tmp_bytes(input.size()))
         } else {
             linear
         }
@@ -269,22 +311,27 @@ where
         match &plan.linear {
             PackedLinear::Zero => self.ckks_sub_into(dst, input, input, scratch)?,
             PackedLinear::Identity => self.ckks_copy(dst, input, scratch)?,
-            PackedLinear::Transform(transform) => {
+            PackedLinear::Transform { prepared, schedule } => {
                 let babies = workspace.babies.as_mut().ok_or_else(|| {
                     anyhow::anyhow!("packed affine workspace has no baby-step cache")
                 })?;
                 if babies.size() != input.size() || babies.cols() != input.rank().as_usize() + 1 {
                     *babies =
-                        LinearTransformationBabySteps::alloc(self, transform.baby_steps(), input);
+                        LinearTransformationBabySteps::alloc(self, &schedule.baby_galois, input);
                 }
-                self.ckks_prepare_linear_transformation_baby_steps(babies, input, keys, scratch)?;
-                self.ckks_eval_linear_transformation_into(
-                    dst, input, babies, transform, keys, scratch,
+                self.ckks_linear_transformation_baby_steps_prepare(babies, input, keys, scratch)?;
+                self.ckks_linear_transformation_eval_into(
+                    dst,
+                    input,
+                    babies,
+                    prepared,
+                    &PackedAffineKeys(keys),
+                    scratch,
                 )?;
             }
         }
         if let Some(bias) = &plan.bias {
-            self.ckks_add_pt_vec_assign(dst, bias, scratch)?;
+            self.ckks_add_assign(dst, bias, scratch)?;
         }
         Ok(())
     }
@@ -336,9 +383,11 @@ fn effective_meta<F: BlockScalar>(
     let mut meta = requested.meta;
     meta.log_sparsity = 0;
     meta.slots = poulpy_ckks::SlotsKind::Complex;
+    meta.slot_layout = SlotLayout::Full;
     Ok(CoeffsMeta {
         k: (requested.log_delta() + requested.log_budget()).into(),
         meta,
+        fewest_limbs: false,
     })
 }
 
@@ -375,10 +424,10 @@ fn build_diagonals<F: BlockScalar>(
     }
     for (diagonal, (re, im)) in diagonals {
         if re.iter().any(|&value| value != F::zero()) {
-            real.set(diagonal, re);
+            real.set(galois_of_rotation(diagonal), re);
         }
         if im.iter().any(|&value| value != F::zero()) {
-            imag.set(diagonal, im);
+            imag.set(galois_of_rotation(diagonal), im);
         }
     }
     ComplexDiagonals::new(real, imag)
@@ -410,10 +459,10 @@ fn build_contiguous_diagonals<F: BlockScalar>(
             }
         }
         if has_re {
-            real.set(diagonal, re);
+            real.set(galois_of_rotation(diagonal), re);
         }
         if has_im {
-            imag.set(diagonal, im);
+            imag.set(galois_of_rotation(diagonal), im);
         }
     }
     ComplexDiagonals::new(real, imag)
@@ -430,7 +479,7 @@ fn encode_bias<BE, F>(
 where
     BE: Backend,
     F: BlockScalar + CKKSEncodingScalar,
-    Module<BE>: CKKSModuleAlloc<BE> + CKKSEncodingOps<BE, F> + ModuleN,
+    Module<BE>: CKKSPlaintextAlloc<BE> + CKKSEncodingOps<BE, F> + ModuleN,
 {
     if map.bias().iter().all(is_zero) {
         return Ok(None);
@@ -445,9 +494,9 @@ where
             im[slot] = value.im;
         }
     }
-    let mut bias = module.ckks_pt_vec_alloc(base2k, coeffs_meta.k);
+    let mut bias = module.ckks_plaintext_alloc(module.n().into(), base2k, coeffs_meta.k);
     bias.set_meta_checked(coeffs_meta.meta)?;
-    module.ckks_encode_reim_into(&mut bias, &re, &im, scratch)?;
+    module.ckks_encode_slots_host_into(&mut bias, &re, &im, scratch)?;
     Ok(Some(bias))
 }
 

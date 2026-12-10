@@ -6,20 +6,16 @@ use poulpy_ckks::{
     test_suite::{
         CKKSTestParams,
         helpers::{
-            TestContextBackend, TestContextHostModule, TestContextModule, TestScalar, alloc_ct,
-            alloc_scratch, assert_decrypt_precision_at_log_delta, ckks_encrypt, gen_atk,
-            gen_sk_with_raw, gen_tsk,
+            TestContextBackend, TestContextModule, TestScalar, alloc_ct, alloc_scratch,
+            assert_decrypt_precision_at_log_delta, ckks_encrypt, gen_atk, gen_sk_with_raw, gen_tsk,
         },
         reference_encoder::ReferenceEncoder,
     },
 };
 use poulpy_core::layouts::LWEInfos;
 use poulpy_hal::{
-    api::{
-        CnvPVecAlloc, ModuleN, NegacyclicFFT, NegacyclicFFTNew, ScratchOwnedAlloc,
-        ScratchOwnedBorrow,
-    },
-    layouts::{HostBytesBackend, HostDataMut, HostDataRef, Module, ScratchOwned},
+    api::{CnvPVecAlloc, ModuleN, ReimNew, ScratchOwnedAlloc, ScratchOwnedBorrow},
+    layouts::{HostBytesBackend, HostDataMut, HostDataRef, Module, ScratchOwned, Standard},
 };
 
 use crate::{
@@ -47,15 +43,14 @@ pub fn test_characters<BE, F, E>(
         + CKKSLinearTransformationOps<BE>
         + CnvPVecAlloc<BE>
         + ModuleN,
-    Module<HostBytesBackend>: TestContextHostModule,
     F: TestScalar + BlockScalar,
-    E: NegacyclicFFT<F> + NegacyclicFFTNew<F>,
+    E: ReimNew<F>,
     for<'a> BE::BufRef<'a>: HostDataRef,
     for<'a> BE::BufMut<'a>: HostDataMut,
 {
     let encoder = ReferenceEncoder::<E>::new::<F>(params.n / 2).unwrap();
     let (sk_raw, sk) = gen_sk_with_raw(&params, module, host_module, [0x31; 32]);
-    let mut scratch = alloc_scratch(&params, module);
+    let mut scratch = alloc_scratch::<_, Standard>(&params, module);
     let tensor_key = gen_tsk(&params, module, &sk_raw, &mut scratch.borrow());
 
     let lbru = Lbru::new(5).unwrap();
@@ -175,7 +170,7 @@ pub fn test_characters<BE, F, E>(
             &sk,
             &want.re[coordinate],
             &want.im[coordinate],
-            35.min(params.prec_meta.log_delta),
+            35.min(params.prec().log_delta()),
             &mut scratch.borrow(),
         );
     }
@@ -296,15 +291,14 @@ pub fn test_zeta_and_indicator<BE, F, E>(
         + CKKSLinearTransformationOps<BE>
         + CnvPVecAlloc<BE>
         + ModuleN,
-    Module<HostBytesBackend>: TestContextHostModule,
     F: TestScalar + BlockScalar,
-    E: NegacyclicFFT<F> + NegacyclicFFTNew<F>,
+    E: ReimNew<F>,
     for<'a> BE::BufRef<'a>: HostDataRef,
     for<'a> BE::BufMut<'a>: HostDataMut,
 {
     let encoder = ReferenceEncoder::<E>::new::<F>(params.n / 2).unwrap();
     let (sk_raw, sk) = gen_sk_with_raw(&params, module, host_module, [0x42; 32]);
-    let mut scratch = alloc_scratch(&params, module);
+    let mut scratch = alloc_scratch::<_, Standard>(&params, module);
     let tensor_key = gen_tsk(&params, module, &sk_raw, &mut scratch.borrow());
     let meet = MeetZeta::boolean(2).unwrap();
     let zeta_width = <MeetZeta as BlockEncoding<F>>::block_size(&meet);
@@ -511,15 +505,14 @@ pub fn test_transform_strategies<BE, F, E>(
         + CKKSLinearTransformationOps<BE>
         + CnvPVecAlloc<BE>
         + ModuleN,
-    Module<HostBytesBackend>: TestContextHostModule,
     F: TestScalar + BlockScalar,
-    E: NegacyclicFFT<F> + NegacyclicFFTNew<F>,
+    E: ReimNew<F>,
     for<'a> BE::BufRef<'a>: HostDataRef,
     for<'a> BE::BufMut<'a>: HostDataMut,
 {
     let encoder = ReferenceEncoder::<E>::new::<F>(params.n / 2).unwrap();
     let (sk_raw, sk) = gen_sk_with_raw(&params, module, host_module, [0x53; 32]);
-    let mut scratch = alloc_scratch(&params, module);
+    let mut scratch = alloc_scratch::<_, Standard>(&params, module);
     let input = Bru::new(5).unwrap();
     let output = Indicator::new(5, 0).unwrap();
     let table = [4, 2, 0, 3, 1];
@@ -646,7 +639,7 @@ pub fn test_transform_strategies<BE, F, E>(
         &sk,
         &slots.re,
         &slots.im,
-        35.min(params.prec_meta.log_delta),
+        35.min(params.prec().log_delta()),
         &mut scratch.borrow(),
     );
 }
@@ -663,15 +656,14 @@ pub fn test_asymmetric_multivariate<BE, F, E>(
         + CKKSLinearTransformationOps<BE>
         + CnvPVecAlloc<BE>
         + ModuleN,
-    Module<HostBytesBackend>: TestContextHostModule,
     F: TestScalar + BlockScalar,
-    E: NegacyclicFFT<F> + NegacyclicFFTNew<F>,
+    E: ReimNew<F>,
     for<'a> BE::BufRef<'a>: HostDataRef,
     for<'a> BE::BufMut<'a>: HostDataMut,
 {
     let encoder = ReferenceEncoder::<E>::new::<F>(params.n / 2).unwrap();
     let (sk_raw, sk) = gen_sk_with_raw(&params, module, host_module, [0x64; 32]);
-    let mut scratch = alloc_scratch(&params, module);
+    let mut scratch = alloc_scratch::<_, Standard>(&params, module);
     let tensor_key = gen_tsk(&params, module, &sk_raw, &mut scratch.borrow());
     let bit = Bru::new(2).unwrap();
     let trit = Bru::new(3).unwrap();
@@ -751,7 +743,7 @@ pub fn test_asymmetric_multivariate<BE, F, E>(
         .unwrap();
     assert_eq!(
         result.k().as_usize(),
-        params.k - 24 - params.prec_meta.log_delta - 24,
+        params.k - 24 - params.prec().log_delta() - 24,
         "the 24-bit alignments, bivariate product, and 24-bit output transform must retain bit granularity"
     );
     let mapped = bit_values
@@ -839,7 +831,7 @@ pub fn test_asymmetric_multivariate<BE, F, E>(
     for ciphertext in &result {
         assert_eq!(
             ciphertext.k().as_usize(),
-            params.k - params.prec_meta.log_delta - 24,
+            params.k - params.prec().log_delta() - 24,
             "split tensor products and scalar transforms must retain bit granularity"
         );
     }

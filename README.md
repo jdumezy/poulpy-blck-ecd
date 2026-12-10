@@ -5,8 +5,9 @@ It compiles univariate and multivariate lookup tables into reusable affine and n
 
 ## Requirements
 
-`poulpy-blck-ecd` currently requires nightly Rust because Poulpy 0.8.3 uses unstable Rust features.
-This repository pins `nightly-2026-05-14`; applications using the crate must select that toolchain, or a compatible newer nightly, in their own workspace.
+`poulpy-blck-ecd` requires nightly Rust because Poulpy 0.11.0 uses unstable Rust features.
+This repository pins `nightly-2026-05-14`, matching Poulpy v0.11.0.
+Applications using the crate must select that toolchain or a compatible newer nightly in their own workspace.
 
 ```sh
 rustup toolchain install nightly-2026-05-14
@@ -68,7 +69,8 @@ Applications must choose parameters for their security target, reserve enough mo
 | `all-x86-backends` | `x86_64` | All x86 requirements above |
 
 Each `*-rayon` feature enables its serial backend and Poulpy's Rayon variants.
-`all-x86-backends` includes the serial and Rayon x86 backends, plus the reference backend.
+The `ref` feature uses `poulpy-cpu-portable`.
+`all-x86-backends` includes the serial and Rayon x86 backends, plus the portable backend.
 Set `RAYON_NUM_THREADS` to control the Rayon worker count.
 
 The accelerated features activate Poulpy's corresponding `enable-*` feature gates, which reject incompatible architectures or missing compile-time target features.
@@ -96,12 +98,19 @@ On an ARM host, run the same suite for NEON and its Rayon variants with:
 RAYON_NUM_THREADS=4 cargo test --release --locked --features neon-rayon
 ```
 
-Circuit evaluation uses Poulpy 0.8.3's `GetAutomorphismKey` and `GetTensorKey` traits.
-Prepared keys and automorphism-key `HashMap`s implement these lookup traits; conjugation keys must use the Galois element `-1`.
+Circuit evaluation uses Poulpy's `GetAutomorphismKey` and `GetTensorKey` traits.
+For packed affine plans, generate automorphism keys from the plan's `galois_elements()`.
+Conjugation keys use the Galois element `-1`.
+Poulpy v0.11.0 changes the upstream serialization format for keys and ciphertexts.
+This crate uses the standard ring and full CKKS slot layout.
 
 ## Benchmark
 
-The same block-encoding workloads are available for every x86 backend.
+The same block-encoding workloads are available for the portable, x86 SIMD, and NEON backends.
+The benchmarks use ring degree 16,384, rank 1, a 312-bit ciphertext modulus, radix `2^52`, and scale `2^40`.
+The fixed-weight ternary secret has 1,024 nonzero coefficients, and the automorphism and tensor keys use a 378-bit modulus with 52-bit gadget digits.
+The harness checks all three layouts with Poulpy's 128-bit security validator.
+Timings cover circuit evaluation with prepared keys and inputs.
 Run the target matching the benchmark host.
 
 ```sh

@@ -1,20 +1,18 @@
 use anyhow::{Result, ensure};
+use num_complex::Complex;
 use poulpy_ckks::{
-    CKKSCtBounds, CoeffsMeta, SetCKKSInfos, SlotsKind,
+    CKKSCtBounds, CoeffsMeta, Scale, SetCKKSInfos, SlotLayout, SlotsKind,
     api::{
         CKKSAddOps, CKKSCopyOps, CKKSEncodingHostOps, CKKSEncodingOps, CKKSEncodingScalar,
         CKKSImagOps, CKKSMulAddOps, CKKSMulOps, CKKSNegOps, CKKSPow2Ops, CKKSSubOps,
     },
-    layouts::{CKKSModuleAlloc, CKKSPlaintextOwned, ScratchArenaTakeCKKS},
+    layouts::{CKKSPlaintextAlloc, CKKSPlaintextOwned, ScratchArenaTakeCKKSCiphertext},
 };
 use poulpy_core::{
     GLWEBytesOf,
     layouts::{GLWEToBackendMut, GLWEToBackendRef, LWEInfos},
 };
-use poulpy_hal::{
-    api::ModuleN,
-    layouts::{Backend, Module, ScratchArena},
-};
+use poulpy_hal::layouts::{Backend, Module, ScratchArena};
 
 use super::precision::plaintext_output_k;
 use crate::{
@@ -34,28 +32,20 @@ enum SplitTerm {
     },
     Scalar {
         input: usize,
-        re: Option<ScalarIndex>,
-        im: Option<ScalarIndex>,
+        scalar: ScalarIndex,
     },
-}
-
-#[derive(Clone, Copy, Default)]
-struct SplitBias {
-    re: Option<ScalarIndex>,
-    im: Option<ScalarIndex>,
 }
 
 struct SplitRow {
     terms: Vec<SplitTerm>,
-    bias: SplitBias,
+    bias: Option<ScalarIndex>,
 }
 
 /// Prepared split-ciphertext circuit for an affine coordinate map.
 pub struct SplitAffinePlan<BE: Backend> {
     input_width: usize,
     rows: Vec<SplitRow>,
-    scalar_banks: Vec<CKKSPlaintextOwned<BE>>,
-    bank_width: usize,
+    scalars: Vec<CKKSPlaintextOwned<BE>>,
     scalar_log_delta: usize,
 }
 
@@ -70,7 +60,7 @@ impl<BE: Backend> SplitAffinePlan<BE> {
     ) -> Result<Self>
     where
         F: BlockScalar + CKKSEncodingScalar,
-        Module<BE>: CKKSModuleAlloc<BE> + CKKSEncodingOps<BE, F> + ModuleN,
+        Module<BE>: CKKSPlaintextAlloc<BE> + CKKSEncodingOps<BE, F>,
     {
         let scalar_meta = effective_scalar_meta(map, coeffs_meta)?;
         let mut scalars = Vec::new();
@@ -92,33 +82,39 @@ impl<BE: Backend> SplitAffinePlan<BE> {
                     }));
                 } else {
                     validate_precision(coefficient, scalar_meta)?;
-                    let (re, im) = scalar_components(coefficient, &mut scalars)?;
-                    terms.push(SplitTerm::Scalar { input, re, im });
+                    let scalar = store_scalar(coefficient.value(), &mut scalars);
+                    terms.push(SplitTerm::Scalar { input, scalar });
                 }
             }
             validate_precision(map.bias()[row], scalar_meta)?;
-            let (re, im) = scalar_components(map.bias()[row], &mut scalars)?;
-            rows.push(SplitRow {
-                terms,
-                bias: SplitBias { re, im },
-            });
+            let bias = (!coefficient_is_zero(map.bias()[row]))
+                .then(|| store_scalar(map.bias()[row].value(), &mut scalars));
+            rows.push(SplitRow { terms, bias });
         }
 
-        let bank_width = module.n();
-        let mut scalar_banks = Vec::with_capacity(scalars.len().div_ceil(bank_width));
-        let mut meta = scalar_meta.meta;
-        meta.slots = SlotsKind::Real;
-        for values in scalars.chunks(bank_width) {
-            let mut plaintext = module.ckks_pt_coeffs_alloc(values.len(), base2k, scalar_meta.k);
-            plaintext.set_meta_checked(meta)?;
-            module.ckks_encode_coeffs_host_into(&mut plaintext, values, scratch)?;
-            scalar_banks.push(plaintext);
-        }
+        let scalars = scalars
+            .into_iter()
+            .map(|value| {
+                let mut meta = scalar_meta.meta;
+                let values = [value.re, value.im];
+                let degree = if value.im == F::zero() {
+                    meta.slots = SlotsKind::Real;
+                    1
+                } else {
+                    meta.slots = SlotsKind::Complex;
+                    2
+                };
+                let mut plaintext =
+                    module.ckks_plaintext_alloc(degree.into(), base2k, scalar_meta.k);
+                plaintext.set_meta_checked(meta)?;
+                module.ckks_encode_coeffs_host_into(&mut plaintext, &values[..degree], scratch)?;
+                Ok(plaintext)
+            })
+            .collect::<Result<_>>()?;
         Ok(Self {
             input_width: map.cols(),
             rows,
-            scalar_banks,
-            bank_width,
+            scalars,
             scalar_log_delta: scalar_meta.log_delta(),
         })
     }
@@ -131,13 +127,6 @@ impl<BE: Backend> SplitAffinePlan<BE> {
     /// Returns the number of output coordinate ciphertexts produced by the plan.
     pub fn output_width(&self) -> usize {
         self.rows.len()
-    }
-
-    fn scalar(&self, index: ScalarIndex) -> (&CKKSPlaintextOwned<BE>, usize) {
-        (
-            &self.scalar_banks[index.0 / self.bank_width],
-            index.0 % self.bank_width,
-        )
     }
 }
 
@@ -189,21 +178,20 @@ where
         R: CKKSCtBounds,
         A: CKKSCtBounds,
     {
+        let size = output.size();
         let mut operations = self
-            .ckks_copy_tmp_bytes()
-            .max(self.ckks_add_tmp_bytes())
-            .max(self.ckks_add_pt_const_tmp_bytes())
-            .max(self.ckks_mul_i_tmp_bytes())
-            .max(self.ckks_div_i_tmp_bytes())
-            .max(self.ckks_mul_pow2_tmp_bytes())
-            .max(self.ckks_div_pow2_tmp_bytes())
-            .max(self.ckks_sub_tmp_bytes());
-        if let Some(bank) = plan.scalar_banks.first() {
+            .ckks_copy_tmp_bytes(output, input)
+            .max(self.ckks_add_tmp_bytes(size))
+            .max(self.ckks_mul_i_tmp_bytes(size))
+            .max(self.ckks_div_i_tmp_bytes(size))
+            .max(self.ckks_mul_pow2_tmp_bytes(size))
+            .max(self.ckks_sub_tmp_bytes(size));
+        for scalar in &plan.scalars {
             operations = operations
-                .max(self.ckks_mul_pt_const_tmp_bytes(output, input, bank))
-                .max(self.ckks_mul_add_pt_const_tmp_bytes(output, input, bank));
+                .max(self.ckks_mul_pt_tmp_bytes(output, input, scalar))
+                .max(self.ckks_mul_add_pt_tmp_bytes(output, input, scalar));
         }
-        2 * self.glwe_bytes_of_from_infos(output) + operations
+        self.glwe_bytes_of_from_infos(output) + operations
     }
 
     fn ckks_split_affine_into<Dst, Src>(
@@ -239,99 +227,39 @@ where
                 .unwrap_or_else(|| inputs[0].k().as_usize());
             output.set_k(output.k().as_usize().min(natural_k).into());
             scratch.scope(|local| {
-                let (mut temporaries, mut local) =
-                    local.take_ckks_ciphertext_slice_scratch(2, output, output.meta());
-                let (term, auxiliary) = temporaries.split_at_mut(1);
-                let term = &mut term[0];
-                let auxiliary = &mut auxiliary[0];
-
+                let (mut term, mut local) = local.take_ckks_ciphertext_like_scratch(output);
                 if let Some((&first, rest)) = row.terms.split_first() {
-                    apply_term(self, output, auxiliary, inputs, plan, first, &mut local)?;
+                    apply_term(self, output, inputs, plan, first, &mut local)?;
                     for &next in rest {
-                        accumulate_term(
-                            self, output, term, auxiliary, inputs, plan, next, &mut local,
-                        )?;
+                        match next {
+                            SplitTerm::Scalar { input, scalar } => self.ckks_mul_add_pt_into(
+                                output,
+                                &inputs[input],
+                                &plan.scalars[scalar.0],
+                                &mut local,
+                            )?,
+                            SplitTerm::Exact { .. } => {
+                                apply_term(self, &mut term, inputs, plan, next, &mut local)?;
+                                self.ckks_add_assign(output, &term, &mut local)?;
+                            }
+                        }
                     }
                 } else {
                     self.ckks_sub_into(output, &inputs[0], &inputs[0], &mut local)?;
                 }
-                add_bias(self, output, plan, row.bias, &mut local)
+                if let Some(bias) = row.bias {
+                    self.ckks_add_assign(output, &plan.scalars[bias.0], &mut local)?;
+                }
+                Ok::<_, anyhow::Error>(())
             })?;
         }
         Ok(())
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn accumulate_term<BE, M, Dst, Tmp, Aux, Src>(
-    module: &M,
-    output: &mut Dst,
-    term: &mut Tmp,
-    auxiliary: &mut Aux,
-    inputs: &[Src],
-    plan: &SplitAffinePlan<BE>,
-    next: SplitTerm,
-    scratch: &mut ScratchArena<'_, BE>,
-) -> Result<()>
-where
-    BE: Backend,
-    M: CKKSAddOps<BE>
-        + CKKSCopyOps<BE>
-        + CKKSImagOps<BE>
-        + CKKSMulAddOps<BE>
-        + CKKSMulOps<BE>
-        + CKKSNegOps<BE>
-        + CKKSPow2Ops<BE>,
-    Dst: GLWEToBackendMut<BE> + CKKSCtBounds + SetCKKSInfos,
-    Tmp: GLWEToBackendMut<BE> + GLWEToBackendRef<BE> + CKKSCtBounds + SetCKKSInfos,
-    Aux: GLWEToBackendMut<BE> + GLWEToBackendRef<BE> + CKKSCtBounds + SetCKKSInfos,
-    Src: GLWEToBackendRef<BE> + CKKSCtBounds,
-{
-    match next {
-        SplitTerm::Scalar {
-            input,
-            re: Some(re),
-            im: None,
-        } => {
-            let (bank, coefficient) = plan.scalar(re);
-            module.ckks_mul_add_pt_const_into(
-                output,
-                &inputs[input],
-                bank,
-                coefficient,
-                scratch,
-            )?;
-        }
-        SplitTerm::Scalar {
-            input,
-            re: Some(re),
-            im: Some(im),
-        } => {
-            let (bank, coefficient) = plan.scalar(re);
-            module.ckks_mul_add_pt_const_into(
-                output,
-                &inputs[input],
-                bank,
-                coefficient,
-                scratch,
-            )?;
-            let (bank, coefficient) = plan.scalar(im);
-            module.ckks_mul_pt_const_into(auxiliary, &inputs[input], bank, coefficient, scratch)?;
-            module.ckks_mul_i_assign(auxiliary, scratch)?;
-            module.ckks_add_assign(output, auxiliary, scratch)?;
-        }
-        _ => {
-            apply_term(module, term, auxiliary, inputs, plan, next, scratch)?;
-            module.ckks_add_assign(output, term, scratch)?;
-        }
-    }
-    Ok(())
-}
-
-fn apply_term<BE, M, Dst, Aux, Src>(
+fn apply_term<BE, M, Dst, Src>(
     module: &M,
     dst: &mut Dst,
-    auxiliary: &mut Aux,
     inputs: &[Src],
     plan: &SplitAffinePlan<BE>,
     term: SplitTerm,
@@ -339,14 +267,8 @@ fn apply_term<BE, M, Dst, Aux, Src>(
 ) -> Result<()>
 where
     BE: Backend,
-    M: CKKSAddOps<BE>
-        + CKKSCopyOps<BE>
-        + CKKSImagOps<BE>
-        + CKKSMulOps<BE>
-        + CKKSNegOps<BE>
-        + CKKSPow2Ops<BE>,
-    Dst: GLWEToBackendMut<BE> + GLWEToBackendRef<BE> + CKKSCtBounds + SetCKKSInfos,
-    Aux: GLWEToBackendMut<BE> + GLWEToBackendRef<BE> + CKKSCtBounds + SetCKKSInfos,
+    M: CKKSCopyOps<BE> + CKKSImagOps<BE> + CKKSMulOps<BE> + CKKSNegOps<BE> + CKKSPow2Ops<BE>,
+    Dst: GLWEToBackendMut<BE> + CKKSCtBounds + SetCKKSInfos,
     Src: GLWEToBackendRef<BE> + CKKSCtBounds,
 {
     match term {
@@ -357,9 +279,9 @@ where
         } => {
             module.ckks_copy(dst, &inputs[input], scratch)?;
             if shift > 0 {
-                module.ckks_mul_pow2_assign(dst, shift as usize, scratch)?;
+                module.ckks_mul_pow2_assign(shift as usize, dst, scratch)?;
             } else if shift < 0 {
-                module.ckks_div_pow2_assign(dst, shift.unsigned_abs() as usize)?;
+                module.ckks_div_pow2_assign(shift.unsigned_abs() as usize, dst)?;
             }
             match quarter_turns {
                 0 => {}
@@ -369,61 +291,9 @@ where
                 _ => unreachable!("quarter turns are reduced modulo four"),
             }
         }
-        SplitTerm::Scalar { input, re, im } => match (re, im) {
-            (Some(re), None) => {
-                let (bank, coefficient) = plan.scalar(re);
-                module.ckks_mul_pt_const_into(dst, &inputs[input], bank, coefficient, scratch)?;
-            }
-            (None, Some(im)) => {
-                let (bank, coefficient) = plan.scalar(im);
-                module.ckks_mul_pt_const_into(dst, &inputs[input], bank, coefficient, scratch)?;
-                module.ckks_mul_i_assign(dst, scratch)?;
-            }
-            (Some(re), Some(im)) => {
-                let (real_bank, real_coefficient) = plan.scalar(re);
-                module.ckks_mul_pt_const_into(
-                    dst,
-                    &inputs[input],
-                    real_bank,
-                    real_coefficient,
-                    scratch,
-                )?;
-                let (imag_bank, imag_coefficient) = plan.scalar(im);
-                module.ckks_mul_pt_const_into(
-                    auxiliary,
-                    &inputs[input],
-                    imag_bank,
-                    imag_coefficient,
-                    scratch,
-                )?;
-                module.ckks_mul_i_assign(auxiliary, scratch)?;
-                module.ckks_add_assign(dst, auxiliary, scratch)?;
-            }
-            (None, None) => unreachable!("zero coefficients are omitted from split plans"),
-        },
-    }
-    Ok(())
-}
-
-fn add_bias<BE, M, Dst>(
-    module: &M,
-    dst: &mut Dst,
-    plan: &SplitAffinePlan<BE>,
-    bias: SplitBias,
-    scratch: &mut ScratchArena<'_, BE>,
-) -> Result<()>
-where
-    BE: Backend,
-    M: CKKSAddOps<BE>,
-    Dst: GLWEToBackendMut<BE> + CKKSCtBounds + SetCKKSInfos,
-{
-    if let Some(re) = bias.re {
-        let (bank, coefficient) = plan.scalar(re);
-        module.ckks_add_pt_const_assign(dst, 0, bank, coefficient, scratch)?;
-    }
-    if let Some(im) = bias.im {
-        let (bank, coefficient) = plan.scalar(im);
-        module.ckks_add_pt_const_assign(dst, dst.n().as_usize() / 2, bank, coefficient, scratch)?;
+        SplitTerm::Scalar { input, scalar } => {
+            module.ckks_mul_pt_into(dst, &inputs[input], &plan.scalars[scalar.0], scratch)?;
+        }
     }
     Ok(())
 }
@@ -512,40 +382,24 @@ fn effective_scalar_meta<F: BlockScalar>(
         requested.log_delta()
     };
     let mut meta = requested.meta;
-    meta.log_delta = log_delta;
+    meta.scale = Scale::Log(log_delta);
     meta.log_sparsity = 0;
-    meta.slots = SlotsKind::Real;
+    meta.slot_layout = SlotLayout::Full;
     Ok(CoeffsMeta {
         k: (log_delta + requested.log_budget()).into(),
         meta,
+        fewest_limbs: false,
     })
 }
 
-fn scalar_components<F: BlockScalar>(
-    coefficient: Coefficient<F>,
-    scalars: &mut Vec<F>,
-) -> Result<(Option<ScalarIndex>, Option<ScalarIndex>)> {
-    let value = coefficient.value();
-    ensure!(
-        value.re.is_finite() && value.im.is_finite(),
-        "affine coefficient is not finite"
-    );
-    let mut push = |value: F| {
-        if value == F::zero() {
-            None
-        } else {
-            let index = ScalarIndex(
-                scalars
-                    .iter()
-                    .take(64)
-                    .position(|&stored| stored == value)
-                    .unwrap_or_else(|| {
-                        scalars.push(value);
-                        scalars.len() - 1
-                    }),
-            );
-            Some(index)
-        }
-    };
-    Ok((push(value.re), push(value.im)))
+fn store_scalar<F: BlockScalar>(value: Complex<F>, scalars: &mut Vec<Complex<F>>) -> ScalarIndex {
+    let index = scalars
+        .iter()
+        .take(64)
+        .position(|&stored| stored == value)
+        .unwrap_or_else(|| {
+            scalars.push(value);
+            scalars.len() - 1
+        });
+    ScalarIndex(index)
 }

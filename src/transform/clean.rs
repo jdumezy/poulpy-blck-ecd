@@ -2,11 +2,11 @@ use anyhow::{Result, ensure};
 use poulpy_ckks::{
     CKKSCtBounds, CKKSInfos, SetCKKSInfos,
     api::{CKKSAddOps, CKKSCopyOps, CKKSMulOps, CKKSNegOps, CKKSPow2Ops},
-    layouts::ScratchArenaTakeCKKS,
+    layouts::ScratchArenaTakeCKKSCiphertext,
 };
 use poulpy_core::{
     GLWEBytesOf,
-    layouts::{GGLWEInfos, GLWEToBackendMut, GLWEToBackendRef, GetTensorKey, LWEInfos},
+    layouts::{GGLWEInfos, GLWEToBackendMut, GLWEToBackendRef, GetTensorKey, LWEInfos, SetK},
 };
 use poulpy_hal::layouts::{Backend, Module, ScratchArena};
 
@@ -70,11 +70,10 @@ where
             + self
                 .ckks_square_tmp_bytes(output, input, tensor_key)
                 .max(self.ckks_mul_tmp_bytes(output, input, input, tensor_key))
-                .max(self.ckks_copy_tmp_bytes())
-                .max(self.ckks_add_tmp_bytes())
-                .max(self.ckks_neg_tmp_bytes())
-                .max(self.ckks_mul_pow2_tmp_bytes())
-                .max(self.ckks_div_pow2_tmp_bytes())
+                .max(self.ckks_copy_tmp_bytes(input, input))
+                .max(self.ckks_add_tmp_bytes(output.size()))
+                .max(self.ckks_neg_tmp_bytes(output.size()))
+                .max(self.ckks_mul_pow2_tmp_bytes(input.size().max(output.size())))
     }
 
     fn ckks_clean_into<Dst, Src, T>(
@@ -126,17 +125,17 @@ where
             self.ckks_neg_assign(output)?;
             match mode {
                 CleaningMode::Binary => {
-                    self.ckks_mul_pow2_assign(output, 1, &mut local)?;
+                    self.ckks_mul_pow2_assign(1, output, &mut local)?;
                     self.ckks_add_assign(output, &square, &mut local)?;
-                    self.ckks_mul_pow2_assign(&mut square, 1, &mut local)?;
+                    self.ckks_mul_pow2_assign(1, &mut square, &mut local)?;
                     self.ckks_add_assign(output, &square, &mut local)?;
                 }
                 CleaningMode::Sign => {
                     self.ckks_add_assign(output, input, &mut local)?;
                     self.ckks_copy(&mut square, input, &mut local)?;
-                    self.ckks_mul_pow2_assign(&mut square, 1, &mut local)?;
+                    self.ckks_mul_pow2_assign(1, &mut square, &mut local)?;
                     self.ckks_add_assign(output, &square, &mut local)?;
-                    self.ckks_div_pow2_assign(output, 1)?;
+                    self.ckks_div_pow2_assign(1, output)?;
                 }
             }
             Ok(())

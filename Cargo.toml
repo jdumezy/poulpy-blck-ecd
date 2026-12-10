@@ -14,8 +14,8 @@ autobenches = false
 default = []
 test-utils = ["poulpy-ckks/test-utils"]
 ref = [
-    "dep:poulpy-cpu-ref",
-    "poulpy-cpu-ref/enable-ckks",
+    "dep:poulpy-cpu-portable",
+    "poulpy-cpu-portable/enable-ckks",
 ]
 avx = [
     "dep:poulpy-cpu-avx",
@@ -46,17 +46,17 @@ all-x86-backends = ["ref", "avx-rayon", "avx512-rayon", "ifma-rayon"]
 anyhow = "1"
 num-complex = "0.4"
 num-traits = "0.2"
-poulpy-ckks = "=0.8.3"
-poulpy-core = "=0.8.3"
-poulpy-hal = "=0.8.3"
-poulpy-cpu-ref = { version = "=0.8.3", optional = true }
-poulpy-cpu-avx = { version = "=0.8.3", optional = true }
-poulpy-cpu-avx512 = { version = "=0.8.3", optional = true }
-poulpy-cpu-arm = { version = "=0.8.3", optional = true }
+poulpy-ckks = "=0.11.0"
+poulpy-core = "=0.11.0"
+poulpy-hal = "=0.11.0"
+poulpy-cpu-portable = { version = "=0.11.0", optional = true }
+poulpy-cpu-avx = { version = "=0.11.0", optional = true }
+poulpy-cpu-avx512 = { version = "=0.11.0", optional = true }
+poulpy-cpu-arm = { version = "=0.11.0", optional = true }
 
 [dev-dependencies]
 criterion = "0.8"
-poulpy-ckks = { version = "=0.8.3", features = ["test-utils"] }
+poulpy-ckks = { version = "=0.11.0", features = ["test-utils"] }
 
 [[bench]]
 name = "block_ref"

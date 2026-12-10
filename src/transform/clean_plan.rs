@@ -4,7 +4,7 @@ use anyhow::{Result, ensure};
 use poulpy_ckks::{
     CKKSCtBounds, CoeffsMeta, SetCKKSInfos,
     api::{CKKSCopyOps, CKKSEncodingOps, CKKSEncodingScalar, CKKSLinearTransformationOps},
-    layouts::{CKKSCiphertextOwned, CKKSModuleAlloc},
+    layouts::{CKKSCiphertextAlloc, CKKSCiphertextOwned, CKKSPlaintextAlloc},
 };
 use poulpy_core::layouts::{
     GGLWEInfos, GLWEInfos, GLWEToBackendMut, GLWEToBackendRef, GetAutomorphismKey, GetTensorKey,
@@ -49,7 +49,7 @@ impl<BE: Backend> PackedCleaningPlan<BE> {
     ) -> Result<Self>
     where
         F: BlockScalar + CKKSEncodingScalar,
-        Module<BE>: CKKSModuleAlloc<BE>
+        Module<BE>: CKKSPlaintextAlloc<BE>
             + CKKSEncodingOps<BE, F>
             + CKKSLinearTransformationOps<BE>
             + CnvPVecAlloc<BE>
@@ -132,7 +132,7 @@ impl<BE: Backend> PackedCleaningPlan<BE> {
     /// Allocates reusable intermediate ciphertexts and affine workspaces.
     pub fn alloc_workspace<C>(&self, module: &Module<BE>, input: &C) -> PackedCleaningWorkspace<BE>
     where
-        Module<BE>: CKKSModuleAlloc<BE> + CnvPVecAlloc<BE>,
+        Module<BE>: CKKSCiphertextAlloc<BE> + CnvPVecAlloc<BE>,
         C: GLWEInfos + poulpy_ckks::CKKSInfos,
     {
         PackedCleaningWorkspace {
@@ -185,7 +185,7 @@ impl<BE: Backend> SplitCleaningPlan<BE> {
     ) -> Result<Self>
     where
         F: BlockScalar + CKKSEncodingScalar,
-        Module<BE>: CKKSModuleAlloc<BE> + CKKSEncodingOps<BE, F> + ModuleN,
+        Module<BE>: CKKSPlaintextAlloc<BE> + CKKSEncodingOps<BE, F> + ModuleN,
     {
         let maps = cleaning_maps(input, output)?;
         Ok(Self {
@@ -223,7 +223,7 @@ impl<BE: Backend> SplitCleaningPlan<BE> {
     /// Allocates reusable intermediate coordinate ciphertexts.
     pub fn alloc_workspace<C>(&self, module: &Module<BE>, input: &C) -> SplitCleaningWorkspace<BE>
     where
-        Module<BE>: CKKSModuleAlloc<BE>,
+        Module<BE>: CKKSCiphertextAlloc<BE>,
         C: GLWEInfos + poulpy_ckks::CKKSInfos,
     {
         SplitCleaningWorkspace {

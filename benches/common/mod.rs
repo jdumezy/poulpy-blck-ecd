@@ -17,20 +17,25 @@ use poulpy_ckks::{
     CoeffsMeta,
     api::{CKKSEncodingOps, CKKSLinearTransformationOps},
     test_suite::{
-        NTT4X30_PARAMS_F64,
+        BASE52_PARAMS_F64, CKKSTestParams,
         helpers::{
-            TestContextBackend, TestContextHostModule, TestContextModule, alloc_ct, alloc_scratch,
-            ckks_encrypt, gen_atk, gen_sk_with_raw, gen_tsk,
+            TestContextBackend, TestContextModule, alloc_ct, alloc_scratch, ckks_encrypt, gen_atk,
+            gen_sk_with_raw, gen_tsk,
         },
         reference_encoder::ReferenceEncoder,
     },
 };
+use poulpy_core::{layouts::SetK, security::ValidateSecurity};
 use poulpy_hal::{
-    api::{
-        CnvPVecAlloc, ModuleN, NegacyclicFFT, NegacyclicFFTNew, ScratchOwnedAlloc,
-        ScratchOwnedBorrow,
-    },
-    layouts::{HostBytesBackend, HostDataMut, HostDataRef, Module, ScratchOwned},
+    api::{CnvPVecAlloc, ModuleN, ReimNew, ScratchOwnedAlloc, ScratchOwnedBorrow},
+    layouts::{HostBytesBackend, HostDataMut, HostDataRef, Module, ScratchOwned, Standard},
+};
+
+const BENCH_PARAMS: CKKSTestParams = CKKSTestParams {
+    n: 1 << 14,
+    k: 6 * 52,
+    hw: 1024,
+    ..BASE52_PARAMS_F64
 };
 
 pub fn bench_blocks<BE, E>(criterion: &mut Criterion, backend: &str)
@@ -41,17 +46,19 @@ where
         + CKKSLinearTransformationOps<BE>
         + CnvPVecAlloc<BE>
         + ModuleN,
-    Module<HostBytesBackend>: TestContextHostModule,
-    E: NegacyclicFFT<f64> + NegacyclicFFTNew<f64>,
+    E: ReimNew<f64>,
     for<'a> BE::BufRef<'a>: HostDataRef,
     for<'a> BE::BufMut<'a>: HostDataMut,
 {
-    let params = NTT4X30_PARAMS_F64;
+    let params = BENCH_PARAMS;
     let module = Module::<BE>::new(params.n as u64);
     let host_module = Module::<HostBytesBackend>::new(params.n as u64);
     let encoder = ReferenceEncoder::<E>::new::<f64>(params.n / 2).unwrap();
     let (sk_raw, sk) = gen_sk_with_raw(&params, &module, &host_module, [0x91; 32]);
-    let mut scratch = alloc_scratch(&params, &module);
+    params.glwe_layout().validate_security_128(&sk_raw).unwrap();
+    params.atk_layout().validate_security_128(&sk_raw).unwrap();
+    params.tsk_layout().validate_security_128(&sk_raw).unwrap();
+    let mut scratch = alloc_scratch::<_, Standard>(&params, &module);
     let tensor_key = gen_tsk(&params, &module, &sk_raw, &mut scratch.borrow());
 
     let bru16 = Bru::new(16).unwrap();
@@ -294,10 +301,12 @@ where
     );
     let mut clean_output = alloc_ct(&params, &module, params.k);
 
-    let mut group = criterion.benchmark_group(format!("blocks/{backend}"));
+    let mut group = criterion.benchmark_group(format!("blocks/{backend}/n{}", params.n));
+    // Evaluation may narrow the destination. Restore its width for each measurement.
     group.throughput(Throughput::Elements(packed_layout.block_count() as u64));
     group.bench_function("packed/unary_lut_t16_bsgs", |bench| {
         bench.iter(|| {
+            packed_output.set_k(params.k.into());
             module
                 .ckks_packed_affine_into(
                     black_box(&mut packed_output),
@@ -312,6 +321,7 @@ where
     });
     group.bench_function("packed/unary_lut_t16_direct", |bench| {
         bench.iter(|| {
+            packed_direct_output.set_k(params.k.into());
             module
                 .ckks_packed_affine_into(
                     black_box(&mut packed_direct_output),
@@ -327,6 +337,9 @@ where
     group.throughput(Throughput::Elements(split_layout.slots() as u64));
     group.bench_function("split/unary_lut_t16", |bench| {
         bench.iter(|| {
+            for output in &mut split_outputs {
+                output.set_k(params.k.into());
+            }
             module
                 .ckks_split_affine_into(
                     black_box(&mut split_outputs),
@@ -340,6 +353,7 @@ where
     group.throughput(Throughput::Elements(tensor_layout.block_count() as u64));
     group.bench_function("packed/bivariate_lut_t4", |bench| {
         bench.iter(|| {
+            tensor_output.set_k(params.k.into());
             module
                 .ckks_packed_multivariate_into(
                     black_box(&mut tensor_output),
@@ -356,6 +370,9 @@ where
     group.throughput(Throughput::Elements(split_layout.slots() as u64));
     group.bench_function("split/bivariate_lut_t4", |bench| {
         bench.iter(|| {
+            for output in &mut split_tensor_outputs {
+                output.set_k(params.k.into());
+            }
             module
                 .ckks_split_multivariate_into(
                     black_box(&mut split_tensor_outputs),
@@ -370,6 +387,7 @@ where
     group.throughput(Throughput::Elements(packed_layout.block_count() as u64));
     group.bench_function("packed/native_product_t16", |bench| {
         bench.iter(|| {
+            product_output.set_k(params.k.into());
             module
                 .ckks_packed_native_mul_into(
                     black_box(&mut product_output),
@@ -383,6 +401,7 @@ where
     });
     group.bench_function("packed/direct_clean_t16", |bench| {
         bench.iter(|| {
+            clean_output.set_k(params.k.into());
             module
                 .ckks_clean_into(
                     black_box(&mut clean_output),
