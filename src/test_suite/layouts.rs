@@ -6,9 +6,8 @@ use poulpy_ckks::{
     test_suite::{
         CKKSTestParams,
         helpers::{
-            TestContextBackend, TestContextHostModule, TestContextModule, TestScalar, alloc_ct,
-            alloc_scratch, assert_decrypt_precision_at_log_delta, ckks_encrypt, gen_atk,
-            gen_sk_with_raw, gen_tsk,
+            TestContextBackend, TestContextModule, TestScalar, alloc_ct, alloc_scratch,
+            assert_decrypt_precision_at_log_delta, ckks_encrypt, gen_atk, gen_sk_with_raw, gen_tsk,
         },
         reference_encoder::ReferenceEncoder,
     },
@@ -16,15 +15,15 @@ use poulpy_ckks::{
 use poulpy_core::layouts::LWEInfos;
 use poulpy_hal::{
     api::{
-        CnvPVecAlloc, ModuleN, NegacyclicFFT, NegacyclicFFTNew, ScratchOwnedAlloc,
-        ScratchOwnedBorrow,
+        CnvPVecAlloc, ModuleN, ReimFFT, ReimIFFT, ReimNew, ScratchOwnedAlloc, ScratchOwnedBorrow,
     },
-    layouts::{HostBytesBackend, HostDataMut, HostDataRef, Module, ScratchOwned},
+    layouts::{HostBytesBackend, HostDataMut, HostDataRef, Module, ScratchOwned, Standard},
 };
 
 use crate::{
     algebra::{
-        AffineMap, Bru, CleaningMode, Indicator, Thermometer, compile_lut, compile_multivariate_lut,
+        AffineMap, Bru, CleaningMode, Coefficient, Indicator, Thermometer, compile_lut,
+        compile_multivariate_lut,
     },
     layout::{PackedLayout, SplitLayout},
     scalar::BlockScalar,
@@ -48,16 +47,15 @@ pub fn test_layouts<BE, F, E>(
         + CKKSLinearTransformationOps<BE>
         + CnvPVecAlloc<BE>
         + ModuleN,
-    Module<HostBytesBackend>: TestContextHostModule,
     F: TestScalar + BlockScalar,
-    E: NegacyclicFFT<F> + NegacyclicFFTNew<F>,
+    E: ReimNew<F>,
     for<'a> BE::BufRef<'a>: HostDataRef,
     for<'a> BE::BufMut<'a>: HostDataMut,
 {
     let slots = params.n / 2;
     let encoder = ReferenceEncoder::<E>::new::<F>(slots).unwrap();
     let (sk_raw, sk) = gen_sk_with_raw(&params, module, host_module, [17u8; 32]);
-    let mut scratch = alloc_scratch(&params, module);
+    let mut scratch = alloc_scratch::<_, Standard>(&params, module);
     let tensor_key = gen_tsk(&params, module, &sk_raw, &mut scratch.borrow());
 
     test_packed(
@@ -108,9 +106,8 @@ fn test_packed<BE, F, E, T>(
         + CKKSLinearTransformationOps<BE>
         + CnvPVecAlloc<BE>
         + ModuleN,
-    Module<HostBytesBackend>: TestContextHostModule,
     F: TestScalar + BlockScalar,
-    E: NegacyclicFFT<F>,
+    E: ReimFFT<F> + ReimIFFT<F>,
     T: poulpy_core::layouts::GGLWEInfos + poulpy_core::layouts::GetTensorKey<BE>,
     for<'a> BE::BufRef<'a>: HostDataRef,
     for<'a> BE::BufMut<'a>: HostDataMut,
@@ -263,7 +260,7 @@ fn test_packed<BE, F, E, T>(
         sk,
         &want.re,
         &want.im,
-        35.min(params.prec_meta.log_delta),
+        35.min(params.prec().log_delta()),
         &mut scratch.borrow(),
     );
 
@@ -312,9 +309,8 @@ fn test_split<BE, F, E, T>(
 ) where
     BE: TestContextBackend,
     Module<BE>: TestContextModule<BE> + CKKSEncodingOps<BE, F> + ModuleN,
-    Module<HostBytesBackend>: TestContextHostModule,
     F: TestScalar + BlockScalar,
-    E: NegacyclicFFT<F>,
+    E: ReimFFT<F> + ReimIFFT<F>,
     T: poulpy_core::layouts::GGLWEInfos + poulpy_core::layouts::GetTensorKey<BE>,
     for<'a> BE::BufRef<'a>: HostDataRef,
     for<'a> BE::BufMut<'a>: HostDataMut,
@@ -370,10 +366,61 @@ fn test_split<BE, F, E, T>(
             sk,
             &want.re[coordinate],
             &want.im[coordinate],
-            35.min(params.prec_meta.log_delta),
+            35.min(params.prec().log_delta()),
             &mut scratch.borrow(),
         );
     }
+
+    let approximate =
+        |re, im| Coefficient::approximate(F::from_f64(re).unwrap(), F::from_f64(im).unwrap());
+    let complex_map = AffineMap::new(
+        1,
+        2,
+        vec![approximate(0.375, 0.25), approximate(-0.125, 0.5)],
+        vec![approximate(0.125, -0.25)],
+    )
+    .unwrap();
+    let plan = SplitAffinePlan::compile(
+        module,
+        &complex_map,
+        params.base2k.into(),
+        CoeffsMeta::from_delta_budget(16, 4),
+        &mut scratch.borrow(),
+    )
+    .unwrap();
+    let mut result = [alloc_ct(params, module, params.k)];
+    let operation_bytes = module.ckks_split_affine_tmp_bytes(&plan, &result[0], &inputs[0]);
+    let mut operation_scratch = ScratchOwned::<BE>::alloc(operation_bytes);
+    module
+        .ckks_split_affine_into(
+            &mut result,
+            &inputs[..2],
+            &plan,
+            &mut operation_scratch.borrow(),
+        )
+        .unwrap();
+    let (want_re, want_im): (Vec<_>, Vec<_>) = (0..layout.slots())
+        .map(|slot| {
+            let input = [
+                Coefficient::approximate(input_slots.re[0][slot], input_slots.im[0][slot]),
+                Coefficient::approximate(input_slots.re[1][slot], input_slots.im[1][slot]),
+            ];
+            let value = complex_map.evaluate(&input).unwrap()[0].value();
+            (value.re, value.im)
+        })
+        .unzip();
+    assert_decrypt_precision_at_log_delta(
+        "split_complex_scalar_and_bias",
+        params,
+        module,
+        encoder,
+        &result[0],
+        sk,
+        &want_re,
+        &want_im,
+        25,
+        &mut scratch.borrow(),
+    );
 
     let rhs_values = values.iter().map(|value| 3 - value).collect::<Vec<_>>();
     let rhs_slots = layout.encode_slots::<F, _>(&input, &rhs_values).unwrap();
@@ -486,9 +533,8 @@ fn test_multivariate_and_cleaning<BE, F, E, T>(
         + CKKSLinearTransformationOps<BE>
         + CnvPVecAlloc<BE>
         + ModuleN,
-    Module<HostBytesBackend>: TestContextHostModule,
     F: TestScalar + BlockScalar,
-    E: NegacyclicFFT<F>,
+    E: ReimFFT<F> + ReimIFFT<F>,
     T: poulpy_core::layouts::GGLWEInfos + poulpy_core::layouts::GetTensorKey<BE>,
     for<'a> BE::BufRef<'a>: HostDataRef,
     for<'a> BE::BufMut<'a>: HostDataMut,

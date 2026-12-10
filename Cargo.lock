@@ -158,15 +158,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c8d4a3bb8b1e0c1050499d1815f5ab16d04f0959b233085fb31653fbfc9d98f9"
 
 [[package]]
-name = "cmake"
-version = "0.1.58"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c0f78a02292a74a88ac736019ab962ece0bc380e3f977bf72e376c5d78ff0678"
-dependencies = [
- "cc",
-]
-
-[[package]]
 name = "cpufeatures"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -243,18 +234,18 @@ checksum = "460fbee9c2c2f33933d720630a6a0bac33ba7053db5344fac858d4b8952d77d5"
 
 [[package]]
 name = "dashu-base"
-version = "0.6.0"
+version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fd9f3ef1b2d76f10fbc6a48d7b04e3dd8966242827ffcd987f3437c5e04ade21"
+checksum = "8b6683aa09e806b01f80e106d54304e6e2cfa8d435761765ee6bedbf4f1c0d38"
 dependencies = [
  "num-modular",
 ]
 
 [[package]]
 name = "dashu-float"
-version = "0.6.0"
+version = "0.6.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "542f7e260ebc9c95bec696d5a948238bbcf5f7c5eb621160531841d585958ef1"
+checksum = "60a7c8fda8ea66c2b2db9ce4f2cebc5b15481bb666a2eaa512235fa2c4b8dc03"
 dependencies = [
  "dashu-base",
  "dashu-int",
@@ -265,13 +256,14 @@ dependencies = [
 
 [[package]]
 name = "dashu-int"
-version = "0.6.0"
+version = "0.6.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "87a89c01d9f8414897a573ab98d3bbb6b82be12017bb3c67920eb79830bcc620"
+checksum = "f109e2392e342d227cb95ff9120ccaef8ce8d93c8f98587fa22dd3a9b7c770a4"
 dependencies = [
  "cfg-if",
  "dashu-base",
  "num-modular",
+ "num-order",
  "static_assertions",
 ]
 
@@ -386,9 +378,9 @@ checksum = "bbd2bcb4c963f2ddae06a2efc7e9f3591312473c50c6685e1f298068316e66fe"
 
 [[package]]
 name = "libc"
-version = "0.2.189"
+version = "0.2.191"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3eaf3ede3fee6db1a4c2ee091bf8a8b4dccdc6d17f656fb07896ee72867612f2"
+checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 
 [[package]]
 name = "libm"
@@ -511,15 +503,15 @@ dependencies = [
  "poulpy-cpu-arm",
  "poulpy-cpu-avx",
  "poulpy-cpu-avx512",
- "poulpy-cpu-ref",
+ "poulpy-cpu-portable",
  "poulpy-hal",
 ]
 
 [[package]]
 name = "poulpy-ckks"
-version = "0.8.3"
+version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "71b25ea74bbdb4de0fd16785a47c7bd35ac99cbf5a47e38280d65817a2564d80"
+checksum = "4d2d04575276ccdaf2cf682f0177eb1f36853de1335a847b08600cbe880171a3"
 dependencies = [
  "anyhow",
  "astro-float-num",
@@ -534,18 +526,17 @@ dependencies = [
 
 [[package]]
 name = "poulpy-core"
-version = "0.8.3"
+version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "faa2631acea6fe90ccd78db99340afca85916851bc1b5f8ab970e5d3f2a50878"
+checksum = "cb9c94342b9afb4ff6863433b24b67b72e6bd8070f54f3fb556c69f04f822432"
 dependencies = [
  "anyhow",
  "bytemuck",
  "byteorder",
  "dashu-float",
+ "dashu-int",
  "itertools 0.15.0",
  "num-traits",
- "once_cell",
- "paste",
  "poulpy-hal",
  "rand",
  "rand_distr",
@@ -553,121 +544,92 @@ dependencies = [
 
 [[package]]
 name = "poulpy-cpu-arm"
-version = "0.8.3"
+version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "eadacb23c8df651a6997b45861dbc2c69fe9bdf29e3f12ea89da489ff963eafe"
+checksum = "574dd59db292fdc64006204249a7dddfad27f94312674b5b2f2fbd72ebaabf40"
 dependencies = [
  "bytemuck",
- "byteorder",
- "itertools 0.15.0",
- "once_cell",
- "paste",
  "poulpy-ckks",
  "poulpy-core",
+ "poulpy-cpu-portable",
  "poulpy-cpu-rayon",
- "poulpy-cpu-ref",
  "poulpy-hal",
- "rand",
- "rand_chacha",
- "rand_core",
- "rand_distr",
- "rayon",
 ]
 
 [[package]]
 name = "poulpy-cpu-avx"
-version = "0.8.3"
+version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "37cffaf2c8e567e86cc894141ebb4a5ba9882071732407606d53667efb72690d"
+checksum = "0b3885812902703b74875b9aa8f55c6afb4011406e24f1bf1ca7490ae4ee8c53"
 dependencies = [
  "bytemuck",
- "byteorder",
- "itertools 0.15.0",
- "once_cell",
- "paste",
  "poulpy-ckks",
  "poulpy-core",
+ "poulpy-cpu-portable",
  "poulpy-cpu-rayon",
- "poulpy-cpu-ref",
  "poulpy-hal",
- "rand",
- "rand_chacha",
- "rand_core",
  "rand_distr",
- "rayon",
 ]
 
 [[package]]
 name = "poulpy-cpu-avx512"
-version = "0.8.3"
+version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "29a3ec304f2eaa5408e6c4cdba47b8658634902eef77bbbab730ba2d61c4b5e1"
+checksum = "7e15ccbd93be5a6554b8318077afe7d50d5179892dfdf787599c1f01d3fe6639"
 dependencies = [
  "bytemuck",
- "byteorder",
- "itertools 0.15.0",
- "once_cell",
- "paste",
+ "libc",
  "poulpy-ckks",
  "poulpy-core",
+ "poulpy-cpu-portable",
  "poulpy-cpu-rayon",
- "poulpy-cpu-ref",
  "poulpy-hal",
- "rand",
- "rand_chacha",
- "rand_core",
  "rand_distr",
  "rayon",
+]
+
+[[package]]
+name = "poulpy-cpu-portable"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3894eabaf3372f09f795a78683b32e7988df30f674ca24efb078f6903bfc4212"
+dependencies = [
+ "anyhow",
+ "bytemuck",
+ "dashu-int",
+ "poulpy-ckks",
+ "poulpy-core",
+ "poulpy-hal",
+ "rand",
+ "rand_distr",
 ]
 
 [[package]]
 name = "poulpy-cpu-rayon"
-version = "0.8.3"
+version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "968d8f8e39dd793fbc80ac3c1ebae18ea82996a0d8a4c0f0409be5fb30eaaf87"
+checksum = "36d11d707ca0a70243ffe6f69a1360e614c6936eccf820d4fdcbbc6778c95477"
 dependencies = [
  "bytemuck",
- "poulpy-cpu-ref",
+ "poulpy-cpu-portable",
  "poulpy-hal",
  "rayon",
 ]
 
 [[package]]
-name = "poulpy-cpu-ref"
-version = "0.8.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "03f4a50e11a6fbb8104bec399eb972158ffbe5c9fc1ec5108ad51648e8c824e8"
-dependencies = [
- "anyhow",
- "bytemuck",
- "byteorder",
- "dashu-float",
- "itertools 0.15.0",
- "once_cell",
- "poulpy-ckks",
- "poulpy-core",
- "poulpy-hal",
- "rand",
- "rand_chacha",
- "rand_core",
- "rand_distr",
-]
-
-[[package]]
 name = "poulpy-hal"
-version = "0.8.3"
+version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "df4d93f0105ac40a628a7380fb41281ea8b95fe198faf6803486b80ce3a420ea"
+checksum = "69f3eb7152b6dc43feadb083bdfeea70948c520e30b662b511ad2c36b5cbab19"
 dependencies = [
  "anyhow",
  "bytemuck",
  "byteorder",
- "cmake",
  "dashu-float",
+ "dashu-int",
  "itertools 0.15.0",
  "libc",
  "once_cell",
- "paste",
  "rand",
  "rand_chacha",
  "rand_core",
@@ -709,9 +671,9 @@ checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
 
 [[package]]
 name = "rand"
-version = "0.10.2"
+version = "0.10.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c7f5fa3a058cd35567ef9bfa5e75732bee0f9e4c55fa90477bef2dfcdbc4be80"
+checksum = "c3c39e495a89562f371647a166266ac5e2e5e1734a9961edbf41222eab2697d7"
 dependencies = [
  "chacha20",
  "getrandom",

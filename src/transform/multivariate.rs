@@ -7,13 +7,16 @@ use poulpy_ckks::{
         CKKSAddOps, CKKSCopyOps, CKKSEncodingOps, CKKSEncodingScalar, CKKSLinearTransformationOps,
         CKKSMulOps, CKKSRotateOps,
     },
-    layouts::{CKKSCiphertextOwned, CKKSModuleAlloc, ScratchArenaTakeCKKS},
+    layouts::{
+        CKKSCiphertextAlloc, CKKSCiphertextOwned, CKKSPlaintextAlloc,
+        ScratchArenaTakeCKKSCiphertext,
+    },
 };
 use poulpy_core::{
     GLWEBytesOf,
     layouts::{
         GGLWEInfos, GLWEInfos, GLWEToBackendMut, GLWEToBackendRef, GetAutomorphismKey,
-        GetTensorKey, LWEInfos,
+        GetTensorKey, LWEInfos, SetK,
     },
 };
 use poulpy_hal::{
@@ -59,7 +62,7 @@ impl<BE: Backend> PackedMultivariatePlan<BE> {
     ) -> Result<Self>
     where
         F: BlockScalar + CKKSEncodingScalar,
-        Module<BE>: CKKSModuleAlloc<BE>
+        Module<BE>: CKKSPlaintextAlloc<BE>
             + CKKSEncodingOps<BE, F>
             + CKKSLinearTransformationOps<BE>
             + CnvPVecAlloc<BE>
@@ -180,7 +183,7 @@ impl<BE: Backend> PackedMultivariatePlan<BE> {
         input: &C,
     ) -> PackedMultivariateWorkspace<BE>
     where
-        Module<BE>: CKKSModuleAlloc<BE> + CnvPVecAlloc<BE>,
+        Module<BE>: CKKSCiphertextAlloc<BE> + CnvPVecAlloc<BE>,
         C: GLWEInfos + poulpy_ckks::CKKSInfos,
     {
         let alignment = self
@@ -270,7 +273,7 @@ impl<BE: Backend> SplitMultivariatePlan<BE> {
     ) -> Result<Self>
     where
         F: BlockScalar + CKKSEncodingScalar,
-        Module<BE>: CKKSModuleAlloc<BE> + CKKSEncodingOps<BE, F> + ModuleN,
+        Module<BE>: CKKSPlaintextAlloc<BE> + CKKSEncodingOps<BE, F> + ModuleN,
     {
         Ok(Self {
             input_widths: tensor.input_widths().collect(),
@@ -395,9 +398,9 @@ where
             .max()
             .unwrap_or(0)
             .max(self.ckks_mul_tmp_bytes(input, input, input, tensor_key))
-            .max(self.ckks_copy_tmp_bytes())
+            .max(self.ckks_copy_tmp_bytes(input, input))
             .max(self.ckks_rotate_tmp_bytes(input, automorphism_key))
-            .max(self.ckks_add_tmp_bytes())
+            .max(self.ckks_add_tmp_bytes(input.size()))
     }
 
     fn ckks_packed_multivariate_into<Dst, Src, H, T>(
@@ -449,9 +452,9 @@ where
                 )?;
                 for &rotation in rotations {
                     self.ckks_rotate_into(
+                        rotation,
                         workspace.rotation.as_mut().unwrap(),
                         &*alignment_seed,
-                        rotation,
                         automorphism_keys,
                         scratch,
                     )?;
@@ -511,7 +514,7 @@ where
     {
         plan.feature_width() * self.glwe_bytes_of_from_infos(input)
             + self
-                .ckks_copy_tmp_bytes()
+                .ckks_copy_tmp_bytes(input, input)
                 .max(self.ckks_mul_tmp_bytes(input, input, input, tensor_key))
                 .max(self.ckks_split_affine_tmp_bytes(&plan.output, output, input))
     }

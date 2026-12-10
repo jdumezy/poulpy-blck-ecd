@@ -2,7 +2,7 @@ use anyhow::{Result, ensure};
 use poulpy_ckks::{
     CKKSCtBounds, SetCKKSInfos,
     api::{CKKSAddOps, CKKSConjugateOps, CKKSMulOps, CKKSNegOps},
-    layouts::ScratchArenaTakeCKKS,
+    layouts::ScratchArenaTakeCKKSCiphertext,
 };
 use poulpy_core::GLWEBytesOf;
 use poulpy_core::layouts::{
@@ -346,8 +346,8 @@ where
         T: GGLWEInfos,
     {
         self.ckks_mul_tmp_bytes(output, lhs, rhs, tensor_key)
-            .max(self.ckks_add_tmp_bytes())
-            .max(self.ckks_neg_tmp_bytes())
+            .max(self.ckks_add_tmp_bytes(output.size()))
+            .max(self.ckks_neg_tmp_bytes(output.size()))
     }
 
     fn ckks_packed_native_max_into<Dst, A, B, T>(
